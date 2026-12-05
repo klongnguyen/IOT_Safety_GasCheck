@@ -37,14 +37,17 @@
 #define THRESHOLD_DANGER_OFF   2200  // ADC < 2200  -> RECOVERY
 #define SAFE_RESET_THRESHOLD   1300  // Maximum gas level allowed to perform Reset
 
-#define FAULT_ADC_MIN          -1    // Set to -1 for Wokwi simulation (potentiometer 0 = 0% gas, not wire cut)
-#define FAULT_ADC_MAX          5000  // Set to 5000 for Wokwi simulation
+// ADC <= 25 lien tuc > 2 s: nghi dut day / chap GND -> FAULT. Tren Wokwi: van bien tro ve 0% de thu.
+// Khong dat nguong tren: ADC 4095 la gas rat cao, phai giu DANGER.
+#define FAULT_ADC_MIN          25
+#define FAULT_ADC_MAX          4096  // > 4095: vo hieu hoa kiem tra nguong tren
 
 #define SERVO_WINDOW_CLOSED    0     // Degree for closed window
 #define SERVO_WINDOW_OPEN      90    // Degree for open window
 
 #define SAMPLING_INTERVAL_MS        100
 #define TELEMETRY_INTERVAL_MS       2000
+#define STATUS_HEARTBEAT_MS         30000
 #define MQTT_RECONNECT_INTERVAL_MS  5000
 #define FILTER_WINDOW_SIZE          10
 
@@ -102,6 +105,7 @@ unsigned long lastSampleTime = 0;
 unsigned long lastTelemetryPublish = 0;
 unsigned long lastSerialPrint = 0;
 unsigned long lastReconnectAttempt = 0;
+unsigned long lastStatusHeartbeat = 0;
 
 unsigned long lastBuzzerToggle = 0;
 bool buzzerState = false;
@@ -610,6 +614,11 @@ void loop() {
       }
     } else {
       mqttClient.loop();
+      // Heartbeat status dinh ky (30 s)
+      if (currentMillis - lastStatusHeartbeat >= STATUS_HEARTBEAT_MS) {
+        lastStatusHeartbeat = currentMillis;
+        publishStatus("online");
+      }
     }
   } else {
     if (currentMillis - lastReconnectAttempt >= 10000) {

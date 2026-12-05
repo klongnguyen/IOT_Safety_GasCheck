@@ -91,7 +91,7 @@ flows = [
         "z": "tab_gascheck",
         "name": "Parse JSON",
         "property": "payload",
-        "action": "",
+        "action": "obj",
         "pretty": False,
         "x": 320,
         "y": 100,
@@ -104,7 +104,18 @@ flows = [
         "name": "Middleware Data Processor & Context Storage",
         "func": """// Luu tru context vao flow memory
 var data = msg.payload;
-if (!data || typeof data !== 'object') return null;
+// Phong truong hop payload van la chuoi JSON (MQTT auto-detect + JSON node)
+if (typeof data === 'string') { try { data = JSON.parse(data); msg.payload = data; } catch (e) {} }
+// Kiem tra schema toi thieu: thieu truong hoac ADC ngoai 0-4095 -> bo goi tin, ghi canh bao
+var STATES = ['NORMAL', 'WARNING', 'DANGER', 'RECOVERY', 'FAULT'];
+if (!data || typeof data !== 'object' ||
+    typeof data.gas_filtered !== 'number' || data.gas_filtered < 0 || data.gas_filtered > 4095 ||
+    STATES.indexOf(data.state) === -1) {
+    node.warn('INVALID_TELEMETRY: goi tin sai dinh dang, bo qua: ' + JSON.stringify(data));
+    node.status({ fill: 'red', shape: 'ring', text: 'telemetry khong hop le' });
+    return null;
+}
+node.status({ fill: 'green', shape: 'dot', text: data.state + ' · ' + data.gas_filtered });
 
 flow.set('currentGas', data.gas_filtered || data.gas_raw || 0);
 flow.set('currentState', data.state || 'UNKNOWN');
@@ -172,11 +183,11 @@ return [msg, msgGas, msgState, msgWindow, msgBuzzer];""",
         "z": "tab_gascheck",
         "name": "Parse Event JSON",
         "property": "payload",
-        "action": "",
+        "action": "obj",
         "pretty": False,
         "x": 330,
         "y": 240,
-        "wires": [["node_fn_event_logger"]]
+        "wires": [["node_fn_event_logger", "node_fn_danger_event_alert"]]
     },
     {
         "id": "node_fn_event_logger",
@@ -282,7 +293,7 @@ return null;""",
         "noerr": 0,
         "x": 590,
         "y": 160,
-        "wires": [["node_debug_escalation"]]
+        "wires": [["node_debug_escalation", "node_fn_alert_dispatcher"]]
     },
     {
         "id": "node_debug_escalation",
@@ -329,8 +340,8 @@ return null;""",
 var currentGas = flow.get('currentGas') || 0;
 var currentState = flow.get('currentState') || 'UNKNOWN';
 
-// Neu he thong dang DANGER hoac gas vuot muc an toan (>= 1300)
-if (currentState === 'DANGER' || currentGas >= 1300) {
+// Giong dieu kien attemptReset() tren ESP32: chi cho reset khi dang RECOVERY va gas da loc < 1300
+if (currentState !== 'RECOVERY' || currentGas >= 1300) {
     node.warn('SAFETY INTERLOCK BLOCKED: Gas hien tai la ' + currentGas + ' (vuot nguong an toan 1300). Middleware tu choi gui lenh reset!');
     
     // Log su kien bi chan vao history
@@ -451,26 +462,37 @@ return [{ payload: JSON.stringify(cmdPayload) }, null];""",
         "name": "Rule 4: Network Liveness Watchdog",
         "func": """var lastTime = flow.get('lastTelemetryTime');
 if (!lastTime) {
-    return { payload: 'Dang cho goi tin telemetry dau tien tu ESP32...' };
+    node.status({ fill: 'grey', shape: 'ring', text: 'cho telemetry dau tien' });
+    return [{ payload: 'Dang cho goi tin telemetry dau tien tu ESP32...' }, null];
 }
 
 var diff = Date.now() - lastTime;
+var wasOffline = flow.get('deviceOffline') || false;
 if (diff > 10000) {
-    return {
-        payload: {
-            alert: 'DEVICE_OFFLINE',
-            message: 'CANH BAO: Thiet bi mat tin hieu qua 10 giay! Kiem tra nguon hoac Wi-Fi.',
-            last_seen_sec_ago: Math.round(diff / 1000)
-        }
+    var info = {
+        alert: 'DEVICE_OFFLINE',
+        severity: 'FAULT',
+        message: 'Thiet bi mat tin hieu qua 10 giay! Kiem tra nguon hoac Wi-Fi.',
+        last_seen_sec_ago: Math.round(diff / 1000)
     };
-} else {
-    return { payload: 'Thiet bi dang hoat dong binh thuong. Do tre: ' + Math.round(diff / 1000) + 's' };
-}""",
-        "outputs": 1,
+    node.status({ fill: 'red', shape: 'dot', text: 'OFFLINE ' + info.last_seen_sec_ago + 's' });
+    flow.set('deviceOffline', true);
+    // Chi day canh bao 1 lan khi chuyen sang offline, tranh spam moi 5 s
+    return [{ payload: info }, wasOffline ? null : { payload: info }];
+}
+if (wasOffline) {
+    flow.set('deviceOffline', false);
+    node.status({ fill: 'green', shape: 'dot', text: 'online' });
+    return [{ payload: 'Thiet bi da ket noi lai' },
+            { payload: { alert: 'DEVICE_ONLINE', severity: 'INFO', message: 'Thiet bi da ket noi lai.' } }];
+}
+node.status({ fill: 'green', shape: 'dot', text: 'online · tre ' + Math.round(diff / 1000) + 's' });
+return [{ payload: 'Thiet bi dang hoat dong binh thuong. Do tre: ' + Math.round(diff / 1000) + 's' }, null];""",
+        "outputs": 2,
         "noerr": 0,
         "x": 440,
         "y": 560,
-        "wires": [["node_debug_watchdog"]]
+        "wires": [["node_debug_watchdog"], ["node_fn_alert_dispatcher"]]
     },
     {
         "id": "node_debug_watchdog",
@@ -570,6 +592,125 @@ if (diff > 10000) {
         "x": 860,
         "y": 280,
         "wires": [[]]
+    },
+
+    # --- 8. RULE 5: ALERT DISPATCHER (DASHBOARD TOAST + TELEGRAM) ---
+    {
+        "id": "node_fn_danger_event_alert",
+        "type": "function",
+        "z": "tab_gascheck",
+        "name": "Rule 5a: DANGER/FAULT event -> Alert",
+        "func": """// Moi khi ESP32 bao chuyen sang DANGER hoac FAULT -> tao canh bao khan kem gia tri cam bien
+var e = msg.payload;
+if (!e || e.event !== 'STATE_CHANGED') return null;
+if (e.to_state === 'DANGER') {
+    return { payload: { alert: 'GAS_DANGER', severity: 'CRITICAL',
+        message: 'Phat hien ro ri gas! Muc ADC da loc: ' + e.gas_filtered + ' (nguong 2500). Coi dang hu, cua so da mo.' } };
+}
+if (e.to_state === 'FAULT') {
+    return { payload: { alert: 'SENSOR_FAULT', severity: 'FAULT',
+        message: 'Loi cam bien MQ2 (ADC cham ray > 2 s). Kiem tra day noi.' } };
+}
+if (e.from_state === 'DANGER' && e.to_state === 'RECOVERY') {
+    return { payload: { alert: 'GAS_RECOVERY', severity: 'INFO',
+        message: 'Nong do gas da giam (' + e.gas_filtered + '). Cua so van mo, cho xac nhan an toan.' } };
+}
+return null;""",
+        "outputs": 1,
+        "noerr": 0,
+        "x": 590,
+        "y": 300,
+        "wires": [["node_fn_alert_dispatcher"]]
+    },
+    {
+        "id": "node_fn_alert_dispatcher",
+        "type": "function",
+        "z": "tab_gascheck",
+        "name": "Rule 5: Alert Dispatcher (Dashboard + Telegram)",
+        "func": """// Gom canh bao tu Rule 1, Rule 4, Rule 5a; chong spam cung loai trong 60 s
+var a = msg.payload || {};
+var key = a.alert || a.rule || 'ALERT';
+var last = flow.get('lastAlert_' + key) || 0;
+if (Date.now() - last < 60000) return [null, null];
+flow.set('lastAlert_' + key, Date.now());
+
+var icon = a.severity === 'CRITICAL' ? '🚨' : (a.severity === 'FAULT' ? '⚠️' : 'ℹ️');
+var text = icon + ' GasCheck N19 · ' + key + '\\n' + (a.message || '') +
+           '\\n' + new Date().toLocaleString('vi-VN');
+
+var toast = { payload: text.replace(/\\n/g, '<br>'), topic: key };
+
+// Telegram: dat bien moi truong TELEGRAM_BOT_TOKEN va TELEGRAM_CHAT_ID truoc khi chay node-red
+var token = env.get('TELEGRAM_BOT_TOKEN');
+var chatId = env.get('TELEGRAM_CHAT_ID');
+var tg = null;
+if (token && chatId) {
+    tg = {
+        url: 'https://api.telegram.org/bot' + token + '/sendMessage',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        payload: { chat_id: chatId, text: text }
+    };
+} else {
+    node.status({ fill: 'yellow', shape: 'ring', text: 'chua cau hinh Telegram' });
+}
+return [toast, tg];""",
+        "outputs": 2,
+        "noerr": 0,
+        "x": 900,
+        "y": 480,
+        "wires": [["ui_toast_alert"], ["node_http_telegram"]]
+    },
+    {
+        "id": "ui_toast_alert",
+        "type": "ui_toast",
+        "z": "tab_gascheck",
+        "position": "top right",
+        "displayTime": "8",
+        "highlight": "red",
+        "sendall": True,
+        "outputs": 0,
+        "ok": "OK",
+        "cancel": "",
+        "raw": True,
+        "className": "",
+        "topic": "",
+        "name": "Toast canh bao Dashboard",
+        "x": 1170,
+        "y": 460,
+        "wires": []
+    },
+    {
+        "id": "node_http_telegram",
+        "type": "http request",
+        "z": "tab_gascheck",
+        "name": "Telegram sendMessage",
+        "method": "use",
+        "ret": "obj",
+        "paytoqs": "ignore",
+        "url": "",
+        "tls": "",
+        "persist": False,
+        "proxy": "",
+        "insecureHTTPParser": False,
+        "authType": "",
+        "senderr": False,
+        "headers": [],
+        "x": 1170,
+        "y": 500,
+        "wires": [["node_debug_telegram"]]
+    },
+    {
+        "id": "node_debug_telegram",
+        "type": "debug",
+        "z": "tab_gascheck",
+        "name": "Telegram response",
+        "active": True,
+        "tosidebar": True,
+        "complete": "payload",
+        "x": 1390,
+        "y": 500,
+        "wires": []
     }
 ]
 

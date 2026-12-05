@@ -31,6 +31,7 @@ inline const char* stateToString(SystemState state) {
 class GasStateManager {
 private:
   SystemState currentState;
+  SystemState previousState;
 #if USE_EXTERNAL_SERVO_LIB
   Servo windowServo;
 #else
@@ -57,6 +58,10 @@ private:
   bool buzzerActive;
   int currentWindowAngle;
 
+  // Test alarm (lenh TEST_ALARM tu xa) - do GasStateManager quan ly de khong tranh chap chan buzzer
+  bool testAlarmOn;
+  unsigned long testAlarmUntil;
+
 public:
   GasStateManager() : 
     currentState(STATE_NORMAL),
@@ -71,7 +76,9 @@ public:
     faultTriggerTime(0),
     faultCandidate(false),
     buzzerActive(false),
-    currentWindowAngle(SERVO_WINDOW_CLOSED) {}
+    currentWindowAngle(SERVO_WINDOW_CLOSED),
+    testAlarmOn(false),
+    testAlarmUntil(0) {}
 
   void init() {
     pinMode(PIN_POT_GAS, INPUT);
@@ -237,7 +244,19 @@ public:
     }
 
     // 2. Buzzer Control
-    switch (currentState) {
+    // TEST_ALARM: keu lien tuc trong thoi gian kiem tra, sau do tra ve mau coi cua trang thai hien tai
+    if (testAlarmOn) {
+      if ((long)(currentMillis - testAlarmUntil) >= 0) {
+        testAlarmOn = false;
+        digitalWrite(PIN_BUZZER, LOW);
+        Serial.println("[COMMAND] Test Alarm ket thuc.");
+      } else {
+        digitalWrite(PIN_BUZZER, HIGH);
+        buzzerActive = true;
+      }
+    }
+
+    if (!testAlarmOn) switch (currentState) {
       case STATE_NORMAL:
         buzzerActive = false;
         digitalWrite(PIN_BUZZER, LOW);
@@ -326,6 +345,12 @@ public:
       #endif
 #endif
     }
+  }
+
+  // Bat coi kiem tra trong durationMs (khong doi trang thai FSM)
+  void startTestAlarm(unsigned long durationMs) {
+    testAlarmOn = true;
+    testAlarmUntil = millis() + durationMs;
   }
 
   // Safety Interlock: Attempt to reset system back to NORMAL

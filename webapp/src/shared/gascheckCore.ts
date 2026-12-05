@@ -14,16 +14,16 @@ export type AlertSeverity = 'INFO' | 'WARNING' | 'CRITICAL' | 'FAULT';
 export type AlertLifecycleStatus = 'NEW' | 'ACKNOWLEDGED' | 'RESOLVED';
 
 export interface ThresholdConfig {
-  warning: number; // Default 1500 ADC
-  danger: number;  // Default 2400 ADC
-  hysteresis: number; // Default 120 ADC for safe recovery
+  warning: number; // Default 1500 ADC (khop THRESHOLD_WARN_ON tren ESP32)
+  danger: number;  // Default 2500 ADC (khop THRESHOLD_DANGER_ON tren ESP32)
+  hysteresis: number; // Default 200 ADC -> warning - hysteresis = 1300 = SAFE_RESET_THRESHOLD tren ESP32
   staleTimeoutMs: number; // Default 45000 ms to comfortably support Wokwi simulation
 }
 
 export const DEFAULT_THRESHOLDS: ThresholdConfig = {
   warning: 1500,
-  danger: 2400,
-  hysteresis: 120,
+  danger: 2500,
+  hysteresis: 200,
   staleTimeoutMs: 45000,
 };
 
@@ -559,7 +559,8 @@ export function acknowledgeAlertEvent(
  * Validates safety commands before sending or executing on ESP32.
  * Hardware Safety Rules:
  * - NEVER allow forcing window closed or silencing buzzer during DANGER.
- * - REQUEST_RESET is only accepted when current state is not DANGER/WARNING/FAULT and gas_raw is below warning threshold.
+ * - REQUEST_RESET chi duoc chap nhan khi dang RECOVERY va gas_filtered < warning - hysteresis (= 1300),
+ *   giong het dieu kien attemptReset() tren ESP32 va Rule 2 tren Node-RED.
  */
 export function validateSafetyCommand(
   cmd: CommandRequest,
@@ -585,18 +586,20 @@ export function validateSafetyCommand(
   }
 
   if (cmd.command === 'REQUEST_RESET') {
+    const safeResetLimit = thresholds.warning - thresholds.hysteresis;
+    const gasForReset = Number.isFinite(currentTelemetry.gas_filtered)
+      ? currentTelemetry.gas_filtered
+      : currentTelemetry.gas_raw;
     if (
-      currentTelemetry.state === 'DANGER' ||
-      currentTelemetry.state === 'WARNING' ||
-      currentTelemetry.state === 'FAULT' ||
+      currentTelemetry.state !== 'RECOVERY' ||
       currentTelemetry.sensor_fault ||
-      currentTelemetry.gas_raw >= thresholds.warning
+      gasForReset >= safeResetLimit
     ) {
       return {
         allowed: false,
         status: 'REJECTED',
         code: 'HAZARD_STILL_PRESENT',
-        reasonVi: `ESP32 từ chối REQUEST_RESET: Tín hiệu MQ2 hiện tại (${currentTelemetry.gas_raw} ADC, trạng thái ${currentTelemetry.state}) chưa về ngưỡng an toàn (< ${thresholds.warning} ADC).`,
+        reasonVi: `ESP32 từ chối REQUEST_RESET: chỉ cho phép khi đang RECOVERY và tín hiệu MQ2 đã lọc < ${safeResetLimit} ADC (hiện tại ${gasForReset} ADC, trạng thái ${currentTelemetry.state}).`,
       };
     }
 

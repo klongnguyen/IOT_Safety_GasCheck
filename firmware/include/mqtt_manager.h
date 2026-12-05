@@ -16,8 +16,6 @@ private:
   unsigned long lastReconnectAttempt;
   unsigned long lastTelemetryPublish;
   unsigned long lastStatusHeartbeat;
-  bool isTestAlarmRunning;
-  unsigned long testAlarmStartTime;
 
 public:
   MqttNetworkManager(GasStateManager& sm) : 
@@ -25,9 +23,7 @@ public:
     stateMgr(sm),
     lastReconnectAttempt(0),
     lastTelemetryPublish(0),
-    lastStatusHeartbeat(0),
-    isTestAlarmRunning(false),
-    testAlarmStartTime(0) {}
+    lastStatusHeartbeat(0) {}
 
   void init() {
     Serial.println("\n[NETWORK] Khoi tao ket noi Wi-Fi va MQTT...");
@@ -62,16 +58,11 @@ public:
       }
     } else {
       client.loop(); // Process incoming MQTT packets
-    }
 
-    // 3. Handle temporary Test Alarm timeout
-    if (isTestAlarmRunning) {
-      if (currentMillis - testAlarmStartTime >= 2000) {
-        isTestAlarmRunning = false;
-        digitalWrite(PIN_BUZZER, LOW);
-        Serial.println("[COMMAND] Test Alarm ket thuc sau 2s.");
-      } else {
-        digitalWrite(PIN_BUZZER, HIGH);
+      // Heartbeat status dinh ky (30 s) de middleware biet thiet bi con song
+      if (currentMillis - lastStatusHeartbeat >= STATUS_HEARTBEAT_MS) {
+        lastStatusHeartbeat = currentMillis;
+        publishStatus("online");
       }
     }
   }
@@ -207,8 +198,7 @@ public:
     // 2. Command: TEST_ALARM
     else if (strcmp(cmd, "TEST_ALARM") == 0) {
       Serial.println("[COMMAND] Kich hoat TEST ALARM trong 2 giay...");
-      isTestAlarmRunning = true;
-      testAlarmStartTime = millis();
+      stateMgr.startTestAlarm(2000);
 
       JsonDocument resp;
       resp["device_id"] = DEVICE_ID;

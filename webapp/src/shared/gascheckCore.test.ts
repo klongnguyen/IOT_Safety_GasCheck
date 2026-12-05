@@ -73,7 +73,7 @@ test('deriveHardwareStateFromAdc maps NORMAL, WARNING, DANGER, RECOVERY, and FAU
   assert.equal(danger.window, 'OPEN');
   assert.equal(danger.servoAngle, 90);
 
-  // Coming down from DANGER to 1420 (within hysteresis band 1380-1500) -> RECOVERY
+  // Coming down from DANGER to 1420 (within hysteresis band 1300-1500) -> RECOVERY
   const recovery = deriveHardwareStateFromAdc(1420, false, 'DANGER');
   assert.equal(recovery.state, 'RECOVERY');
   assert.equal(recovery.led, 'YELLOW');
@@ -220,10 +220,11 @@ test('validateSafetyCommand blocks unsafe overrides and rejects REQUEST_RESET du
   assert.equal(resetDuringDanger.allowed, false);
   assert.equal(resetDuringDanger.status, 'REJECTED');
 
-  // REQUEST_RESET during RECOVERY when gas_raw < warningThreshold is accepted (ACK)
+  // REQUEST_RESET during RECOVERY when gas_filtered < 1300 is accepted (ACK)
   const recoveryTelemetry = {
     ...dangerTelemetry,
     gas_raw: 1150,
+    gas_filtered: 1150,
     state: 'RECOVERY' as const,
     led: 'YELLOW' as const,
     buzzer: false,
@@ -235,4 +236,12 @@ test('validateSafetyCommand blocks unsafe overrides and rejects REQUEST_RESET du
   );
   assert.equal(resetDuringRecovery.allowed, true);
   assert.equal(resetDuringRecovery.status, 'ACK');
+
+  // RECOVERY nhung gas da loc van >= 1300 -> tu choi (giong ESP32)
+  const resetTooEarly = validateSafetyCommand(
+    { command: 'REQUEST_RESET', deviceId: 'n19-gascheck-01', requestedAt: Date.now() },
+    { ...recoveryTelemetry, gas_raw: 1350, gas_filtered: 1350 },
+    DEFAULT_THRESHOLDS
+  );
+  assert.equal(resetTooEarly.allowed, false);
 });

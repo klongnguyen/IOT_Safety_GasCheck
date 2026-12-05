@@ -31,7 +31,8 @@
 ## 2. Các kịch bản kiểm thử trực tiếp trên Wokwi
 
 ### Kịch bản 1: Mức bình thường (NORMAL)
-- Để biến trở ở vị trí thấp (khoảng 0% - 30%, ADC < 1500).
+- Để biến trở ở vị trí thấp (khoảng 5% - 30%, ADC từ khoảng 200 đến 1500). Biến trở mặc định đặt sẵn ~680 ADC.
+- **Không vặn về đúng 0%:** ADC ≤ 25 liên tục hơn 2 giây được coi là đứt dây cảm biến và chuyển `FAULT` (đó là Kịch bản 5).
 - **Quan sát:**
   - LED **XANH** sáng.
   - Còi Buzzer **TẮT**.
@@ -60,6 +61,12 @@
   - Hệ thống chuyển sang trạng thái **RECOVERY**: LED VÀNG nhấp nháy, còi phát tiếng kêu định kỳ báo hiệu đang chờ xử lý.
   - **Cửa sổ vẫn tiếp tục giữ MỞ 90°** để đảm bảo an toàn, không tự động đóng lại khi chưa có sự xác nhận của con người.
   - Chỉ khi người dùng gửi lệnh `REQUEST_RESET` từ MQTTX hoặc Dashboard (và nồng độ gas thực tế đã dưới 1300), hệ thống mới quay về `NORMAL` và servo mới đóng cửa sổ lại.
+
+### Kịch bản 5: Lỗi cảm biến (FAULT)
+- Vặn biến trở về đúng 0% (ADC ≤ 25, giả lập đứt dây AO hoặc chập GND) và giữ hơn 2 giây.
+- **Quan sát:** LED ĐỎ nhấp nháy nhanh, còi bíp dồn dập, servo giữ nguyên góc, telemetry có `"sensor_fault": true`.
+- Vặn biến trở lên lại mức bình thường: hệ thống tự thoát `FAULT`.
+- ADC 4095 (biến trở 100%) **không** bị coi là lỗi: đó là gas rất cao, hệ thống giữ `DANGER`.
 
 ---
 

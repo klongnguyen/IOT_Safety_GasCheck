@@ -62,15 +62,27 @@ Flow bao gồm 4 nhóm chức năng chính thể hiện đúng chuẩn **Tầng 
 
 ### Nhóm 3: Các quy tắc tự động hóa cốt lõi (Automation Rules)
 1. **Automation Rule 1 (Sustained Danger Escalation):**
-   - Theo dõi nếu gas duy trì mức nguy hiểm `DANGER >= 2500` liên tục qua 3 chu kỳ đo (khoảng 6 giây trở lên), Node-RED tự động kích hoạt cảnh báo leo thang cấp độ 2 (`CRITICAL`), sẵn sàng gửi tin nhắn Telegram khẩn cấp.
+   - Theo dõi nếu gas duy trì mức nguy hiểm `DANGER >= 2500` liên tục qua 3 chu kỳ đo (khoảng 6 giây trở lên), Node-RED tự động kích hoạt cảnh báo leo thang cấp độ 2 (`CRITICAL`) và chuyển sang Rule 5 để hiện toast trên Dashboard và gửi Telegram.
 2. **Automation Rule 2 (Safety Interlock Reset Dispatcher - Chứng minh Middleware có xử lý):**
    - Khi người dùng bấm nút Reset trên Dashboard, Node-RED **không chuyển tiếp mù quáng** mà kiểm tra an toàn trước:
-     - Nếu `Gas >= 1300` hoặc đang ở `DANGER`: Node-RED **CHẶN LẠI NGAY LẬP TỨC**, ghi cảnh báo từ chối vào nhật ký và không gửi gói tin xuống thiết bị.
+     - Nếu trạng thái **khác** `RECOVERY` hoặc `Gas >= 1300`: Node-RED **CHẶN LẠI NGAY LẬP TỨC**, ghi cảnh báo từ chối vào nhật ký và không gửi gói tin xuống thiết bị (cùng điều kiện với `attemptReset()` trên ESP32).
      - Nếu `Gas < 1300` và trạng thái là `RECOVERY`: Node-RED cho phép phát lệnh `{"cmd": "REQUEST_RESET"}` xuống `gascheck/n19/cmd`.
 3. **Automation Rule 3 (Test Alarm Dispatcher):**
    - Bấm nút test còi từ xa, tự động phát lệnh `{"cmd": "TEST_ALARM"}` xuống ESP32.
 4. **Automation Rule 4 (Heartbeat & Network Watchdog Scheduler):**
-   - Bộ đếm thời gian kích hoạt mỗi 5 giây kiểm tra thời điểm nhận telemetry gần nhất. Nếu quá 10 giây không có tín hiệu, phát cảnh báo `DEVICE_OFFLINE`.
+   - Bộ đếm thời gian kích hoạt mỗi 5 giây kiểm tra thời điểm nhận telemetry gần nhất. Nếu quá 10 giây không có tín hiệu, phát cảnh báo `DEVICE_OFFLINE` (chỉ gửi 1 lần khi chuyển sang offline, báo lại khi online).
+5. **Rule 5 (Alert Dispatcher: Dashboard toast + Telegram):**
+   - Gom cảnh báo từ Rule 1, Rule 4 và sự kiện ESP32 chuyển sang `DANGER` / `FAULT` / `RECOVERY`; chống spam cùng loại trong 60 giây.
+   - Hiện thông báo nổi (toast) trên Dashboard Node-RED.
+   - Gửi tin nhắn Telegram kèm giá trị cảm biến qua node `http request` (không cần cài thêm package). Cấu hình trước khi chạy Node-RED:
+     ```bash
+     # Windows PowerShell
+     $env:TELEGRAM_BOT_TOKEN="123456:ABC..."   # lấy từ @BotFather
+     $env:TELEGRAM_CHAT_ID="123456789"          # nhắn bot 1 tin, rồi mở https://api.telegram.org/bot<TOKEN>/getUpdates để lấy chat.id
+     node-red
+     ```
+     Không đặt hai biến này thì Rule 5 vẫn chạy toast, node hiện trạng thái vàng "chưa cấu hình Telegram".
+6. **Kiểm tra định dạng telemetry:** node xử lý bỏ gói tin thiếu `gas_filtered`, `state` hoặc có ADC ngoài 0–4095 và ghi cảnh báo `INVALID_TELEMETRY`.
 
 ---
 

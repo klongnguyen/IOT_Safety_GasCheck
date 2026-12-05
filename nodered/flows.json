@@ -90,7 +90,7 @@
     "z": "tab_gascheck",
     "name": "Parse JSON",
     "property": "payload",
-    "action": "",
+    "action": "obj",
     "pretty": false,
     "x": 320,
     "y": 100,
@@ -106,7 +106,7 @@
     "type": "function",
     "z": "tab_gascheck",
     "name": "Middleware Data Processor & Context Storage",
-    "func": "// Luu tru context vao flow memory\nvar data = msg.payload;\nif (!data || typeof data !== 'object') return null;\n\nflow.set('currentGas', data.gas_filtered || data.gas_raw || 0);\nflow.set('currentState', data.state || 'UNKNOWN');\nflow.set('lastTelemetryTime', Date.now());\nflow.set('windowStatus', data.window || 'UNKNOWN');\nflow.set('buzzerStatus', data.buzzer ? 'ON' : 'OFF');\n\n// Tao cac message rieng cho Dashboard va Debug\nvar msgGas = { payload: data.gas_filtered, topic: 'gas' };\nvar msgState = { payload: 'Trang thai: ' + data.state, topic: 'state' };\nvar msgWindow = { payload: 'Cua so: ' + data.window, topic: 'window' };\nvar msgBuzzer = { payload: 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };\n\nreturn [msg, msgGas, msgState, msgWindow, msgBuzzer];",
+    "func": "// Luu tru context vao flow memory\nvar data = msg.payload;\n// Phong truong hop payload van la chuoi JSON (MQTT auto-detect + JSON node)\nif (typeof data === 'string') { try { data = JSON.parse(data); msg.payload = data; } catch (e) {} }\n// Kiem tra schema toi thieu: thieu truong hoac ADC ngoai 0-4095 -> bo goi tin, ghi canh bao\nvar STATES = ['NORMAL', 'WARNING', 'DANGER', 'RECOVERY', 'FAULT'];\nif (!data || typeof data !== 'object' ||\n    typeof data.gas_filtered !== 'number' || data.gas_filtered < 0 || data.gas_filtered > 4095 ||\n    STATES.indexOf(data.state) === -1) {\n    node.warn('INVALID_TELEMETRY: goi tin sai dinh dang, bo qua: ' + JSON.stringify(data));\n    node.status({ fill: 'red', shape: 'ring', text: 'telemetry khong hop le' });\n    return null;\n}\nnode.status({ fill: 'green', shape: 'dot', text: data.state + ' · ' + data.gas_filtered });\n\nflow.set('currentGas', data.gas_filtered || data.gas_raw || 0);\nflow.set('currentState', data.state || 'UNKNOWN');\nflow.set('lastTelemetryTime', Date.now());\nflow.set('windowStatus', data.window || 'UNKNOWN');\nflow.set('buzzerStatus', data.buzzer ? 'ON' : 'OFF');\n\n// Tao cac message rieng cho Dashboard va Debug\nvar msgGas = { payload: data.gas_filtered, topic: 'gas' };\nvar msgState = { payload: 'Trang thai: ' + data.state, topic: 'state' };\nvar msgWindow = { payload: 'Cua so: ' + data.window, topic: 'window' };\nvar msgBuzzer = { payload: 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };\n\nreturn [msg, msgGas, msgState, msgWindow, msgBuzzer];",
     "outputs": 5,
     "noerr": 0,
     "initialize": "",
@@ -172,13 +172,14 @@
     "z": "tab_gascheck",
     "name": "Parse Event JSON",
     "property": "payload",
-    "action": "",
+    "action": "obj",
     "pretty": false,
     "x": 330,
     "y": 240,
     "wires": [
       [
-        "node_fn_event_logger"
+        "node_fn_event_logger",
+        "node_fn_danger_event_alert"
       ]
     ]
   },
@@ -226,7 +227,8 @@
     "y": 160,
     "wires": [
       [
-        "node_debug_escalation"
+        "node_debug_escalation",
+        "node_fn_alert_dispatcher"
       ]
     ]
   },
@@ -273,7 +275,7 @@
     "type": "function",
     "z": "tab_gascheck",
     "name": "Automation Rule 2: Middleware Safety Interlock Check",
-    "func": "// Kiem tra an toan tai Middleware truoc khi cho phep phat lenh xuong ESP32\nvar currentGas = flow.get('currentGas') || 0;\nvar currentState = flow.get('currentState') || 'UNKNOWN';\n\n// Neu he thong dang DANGER hoac gas vuot muc an toan (>= 1300)\nif (currentState === 'DANGER' || currentGas >= 1300) {\n    node.warn('SAFETY INTERLOCK BLOCKED: Gas hien tai la ' + currentGas + ' (vuot nguong an toan 1300). Middleware tu choi gui lenh reset!');\n    \n    // Log su kien bi chan vao history\n    var logs = flow.get('eventLogs') || [];\n    logs.unshift({\n        time: new Date().toLocaleTimeString('vi-VN'),\n        event: 'MIDDLEWARE_BLOCKED_RESET',\n        detail: 'Tu choi reset vi Gas = ' + currentGas + ' (State: ' + currentState + ')'\n    });\n    flow.set('eventLogs', logs);\n    \n    return [null, { payload: 'CANH BAO: Nong do gas con cao (' + currentGas + '). Tu choi reset de bao ve an toan!' }];\n}\n\n// Neu an toan -> Dong y phat goi tin xuong ESP32\nvar cmdPayload = {\n    cmd: 'REQUEST_RESET'\n};\nreturn [{ payload: JSON.stringify(cmdPayload) }, null];",
+    "func": "// Kiem tra an toan tai Middleware truoc khi cho phep phat lenh xuong ESP32\nvar currentGas = flow.get('currentGas') || 0;\nvar currentState = flow.get('currentState') || 'UNKNOWN';\n\n// Giong dieu kien attemptReset() tren ESP32: chi cho reset khi dang RECOVERY va gas da loc < 1300\nif (currentState !== 'RECOVERY' || currentGas >= 1300) {\n    node.warn('SAFETY INTERLOCK BLOCKED: Gas hien tai la ' + currentGas + ' (vuot nguong an toan 1300). Middleware tu choi gui lenh reset!');\n    \n    // Log su kien bi chan vao history\n    var logs = flow.get('eventLogs') || [];\n    logs.unshift({\n        time: new Date().toLocaleTimeString('vi-VN'),\n        event: 'MIDDLEWARE_BLOCKED_RESET',\n        detail: 'Tu choi reset vi Gas = ' + currentGas + ' (State: ' + currentState + ')'\n    });\n    flow.set('eventLogs', logs);\n    \n    return [null, { payload: 'CANH BAO: Nong do gas con cao (' + currentGas + '). Tu choi reset de bao ve an toan!' }];\n}\n\n// Neu an toan -> Dong y phat goi tin xuong ESP32\nvar cmdPayload = {\n    cmd: 'REQUEST_RESET'\n};\nreturn [{ payload: JSON.stringify(cmdPayload) }, null];",
     "outputs": 2,
     "noerr": 0,
     "x": 450,
@@ -386,14 +388,17 @@
     "type": "function",
     "z": "tab_gascheck",
     "name": "Rule 4: Network Liveness Watchdog",
-    "func": "var lastTime = flow.get('lastTelemetryTime');\nif (!lastTime) {\n    return { payload: 'Dang cho goi tin telemetry dau tien tu ESP32...' };\n}\n\nvar diff = Date.now() - lastTime;\nif (diff > 10000) {\n    return {\n        payload: {\n            alert: 'DEVICE_OFFLINE',\n            message: 'CANH BAO: Thiet bi mat tin hieu qua 10 giay! Kiem tra nguon hoac Wi-Fi.',\n            last_seen_sec_ago: Math.round(diff / 1000)\n        }\n    };\n} else {\n    return { payload: 'Thiet bi dang hoat dong binh thuong. Do tre: ' + Math.round(diff / 1000) + 's' };\n}",
-    "outputs": 1,
+    "func": "var lastTime = flow.get('lastTelemetryTime');\nif (!lastTime) {\n    node.status({ fill: 'grey', shape: 'ring', text: 'cho telemetry dau tien' });\n    return [{ payload: 'Dang cho goi tin telemetry dau tien tu ESP32...' }, null];\n}\n\nvar diff = Date.now() - lastTime;\nvar wasOffline = flow.get('deviceOffline') || false;\nif (diff > 10000) {\n    var info = {\n        alert: 'DEVICE_OFFLINE',\n        severity: 'FAULT',\n        message: 'Thiet bi mat tin hieu qua 10 giay! Kiem tra nguon hoac Wi-Fi.',\n        last_seen_sec_ago: Math.round(diff / 1000)\n    };\n    node.status({ fill: 'red', shape: 'dot', text: 'OFFLINE ' + info.last_seen_sec_ago + 's' });\n    flow.set('deviceOffline', true);\n    // Chi day canh bao 1 lan khi chuyen sang offline, tranh spam moi 5 s\n    return [{ payload: info }, wasOffline ? null : { payload: info }];\n}\nif (wasOffline) {\n    flow.set('deviceOffline', false);\n    node.status({ fill: 'green', shape: 'dot', text: 'online' });\n    return [{ payload: 'Thiet bi da ket noi lai' },\n            { payload: { alert: 'DEVICE_ONLINE', severity: 'INFO', message: 'Thiet bi da ket noi lai.' } }];\n}\nnode.status({ fill: 'green', shape: 'dot', text: 'online · tre ' + Math.round(diff / 1000) + 's' });\nreturn [{ payload: 'Thiet bi dang hoat dong binh thuong. Do tre: ' + Math.round(diff / 1000) + 's' }, null];",
+    "outputs": 2,
     "noerr": 0,
     "x": 440,
     "y": 560,
     "wires": [
       [
         "node_debug_watchdog"
+      ],
+      [
+        "node_fn_alert_dispatcher"
       ]
     ]
   },
@@ -499,5 +504,95 @@
     "wires": [
       []
     ]
+  },
+  {
+    "id": "node_fn_danger_event_alert",
+    "type": "function",
+    "z": "tab_gascheck",
+    "name": "Rule 5a: DANGER/FAULT event -> Alert",
+    "func": "// Moi khi ESP32 bao chuyen sang DANGER hoac FAULT -> tao canh bao khan kem gia tri cam bien\nvar e = msg.payload;\nif (!e || e.event !== 'STATE_CHANGED') return null;\nif (e.to_state === 'DANGER') {\n    return { payload: { alert: 'GAS_DANGER', severity: 'CRITICAL',\n        message: 'Phat hien ro ri gas! Muc ADC da loc: ' + e.gas_filtered + ' (nguong 2500). Coi dang hu, cua so da mo.' } };\n}\nif (e.to_state === 'FAULT') {\n    return { payload: { alert: 'SENSOR_FAULT', severity: 'FAULT',\n        message: 'Loi cam bien MQ2 (ADC cham ray > 2 s). Kiem tra day noi.' } };\n}\nif (e.from_state === 'DANGER' && e.to_state === 'RECOVERY') {\n    return { payload: { alert: 'GAS_RECOVERY', severity: 'INFO',\n        message: 'Nong do gas da giam (' + e.gas_filtered + '). Cua so van mo, cho xac nhan an toan.' } };\n}\nreturn null;",
+    "outputs": 1,
+    "noerr": 0,
+    "x": 590,
+    "y": 300,
+    "wires": [
+      [
+        "node_fn_alert_dispatcher"
+      ]
+    ]
+  },
+  {
+    "id": "node_fn_alert_dispatcher",
+    "type": "function",
+    "z": "tab_gascheck",
+    "name": "Rule 5: Alert Dispatcher (Dashboard + Telegram)",
+    "func": "// Gom canh bao tu Rule 1, Rule 4, Rule 5a; chong spam cung loai trong 60 s\nvar a = msg.payload || {};\nvar key = a.alert || a.rule || 'ALERT';\nvar last = flow.get('lastAlert_' + key) || 0;\nif (Date.now() - last < 60000) return [null, null];\nflow.set('lastAlert_' + key, Date.now());\n\nvar icon = a.severity === 'CRITICAL' ? '🚨' : (a.severity === 'FAULT' ? '⚠️' : 'ℹ️');\nvar text = icon + ' GasCheck N19 · ' + key + '\\n' + (a.message || '') +\n           '\\n' + new Date().toLocaleString('vi-VN');\n\nvar toast = { payload: text.replace(/\\n/g, '<br>'), topic: key };\n\n// Telegram: dat bien moi truong TELEGRAM_BOT_TOKEN va TELEGRAM_CHAT_ID truoc khi chay node-red\nvar token = env.get('TELEGRAM_BOT_TOKEN');\nvar chatId = env.get('TELEGRAM_CHAT_ID');\nvar tg = null;\nif (token && chatId) {\n    tg = {\n        url: 'https://api.telegram.org/bot' + token + '/sendMessage',\n        method: 'POST',\n        headers: { 'Content-Type': 'application/json' },\n        payload: { chat_id: chatId, text: text }\n    };\n} else {\n    node.status({ fill: 'yellow', shape: 'ring', text: 'chua cau hinh Telegram' });\n}\nreturn [toast, tg];",
+    "outputs": 2,
+    "noerr": 0,
+    "x": 900,
+    "y": 480,
+    "wires": [
+      [
+        "ui_toast_alert"
+      ],
+      [
+        "node_http_telegram"
+      ]
+    ]
+  },
+  {
+    "id": "ui_toast_alert",
+    "type": "ui_toast",
+    "z": "tab_gascheck",
+    "position": "top right",
+    "displayTime": "8",
+    "highlight": "red",
+    "sendall": true,
+    "outputs": 0,
+    "ok": "OK",
+    "cancel": "",
+    "raw": true,
+    "className": "",
+    "topic": "",
+    "name": "Toast canh bao Dashboard",
+    "x": 1170,
+    "y": 460,
+    "wires": []
+  },
+  {
+    "id": "node_http_telegram",
+    "type": "http request",
+    "z": "tab_gascheck",
+    "name": "Telegram sendMessage",
+    "method": "use",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 1170,
+    "y": 500,
+    "wires": [
+      [
+        "node_debug_telegram"
+      ]
+    ]
+  },
+  {
+    "id": "node_debug_telegram",
+    "type": "debug",
+    "z": "tab_gascheck",
+    "name": "Telegram response",
+    "active": true,
+    "tosidebar": true,
+    "complete": "payload",
+    "x": 1390,
+    "y": 500,
+    "wires": []
   }
-]
+]

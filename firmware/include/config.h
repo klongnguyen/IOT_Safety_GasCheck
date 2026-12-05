@@ -22,8 +22,10 @@
 #define SAFE_RESET_THRESHOLD   1300  // Maximum gas level allowed to perform Reset
 
 // Fault Detection Bounds (Heuristic ADC rail check)
-#define FAULT_ADC_MIN          -1    // Set to -1 for potentiometer simulation (0 = 0% gas)
-#define FAULT_ADC_MAX          5000  // Set to 5000 for potentiometer simulation
+// ADC <= 25 lien tuc > 2 s: nghi dut day AO / chap GND -> FAULT (khong coi la an toan).
+// Khong dat nguong tren: ADC bao hoa (4095) nghia la gas rat cao, phai giu DANGER chu khong chuyen FAULT.
+#define FAULT_ADC_MIN          25
+#define FAULT_ADC_MAX          4096  // > 4095: vo hieu hoa kiem tra nguong tren
 
 // ==========================================
 // 3. ACTUATOR SETTINGS

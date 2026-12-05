@@ -249,6 +249,7 @@ cd IOT_Safety_GasCheck
 - [x] **Tuần 4 (Milestone M2):** Tầng 2 Network, chứng minh Uplink (Telemetry/Event) và Downlink (Command/Interlock) qua MQTT, kiểm thử với MQTTX.
 - [x] **Tuần 5:** Tầng 3 Middleware Node-RED, import flow 31 nodes, 4 Automation Rules, lưu trữ nhật ký sự kiện và Dashboard giám sát trực quan.
 - [x] **Tuần 6 (Sớm):** Hoàn thiện Tầng 4 (Application Platform Full-Stack React WebApp tích hợp MQTT Live).
+- [x] **Cập nhật 05/12:** thống nhất ngưỡng giữa ESP32, Node-RED, WebApp (WARNING 1500, DANGER 2500, Reset < 1300 khi RECOVERY); bật phát hiện `FAULT` (ADC ≤ 25 quá 2 s); heartbeat status 30 s; sửa lỗi biên dịch firmware PlatformIO; Node-RED thêm Rule 5 gửi cảnh báo lên Dashboard và Telegram (cần đặt `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, xem [nodered/README.md](nodered/README.md)).
 - [ ] **Tuần 7:** Kiểm thử tình huống bất thường (mất mạng, sensor rail, ngắt nguồn, lệnh nguy hiểm).
 - [ ] **Tuần 8:** Tích hợp End-to-End toàn diện.
 - [ ] **Tuần 9:** Báo cáo tổng kết, video demo và tối ưu hệ thống.

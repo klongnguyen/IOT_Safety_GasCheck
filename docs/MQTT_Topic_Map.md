@@ -12,9 +12,11 @@
 | STT | Topic | Hướng | QoS | Retain | Mục đích |
 |:---:|---|:---:|:---:|:---:|---|
 | 1 | `gascheck/n19/telemetry` | ESP32 → Broker (Uplink) | 0 | False | Truyền dữ liệu đo chu kỳ mỗi 2 giây |
-| 2 | `gascheck/n19/event` | ESP32 → Broker (Uplink) | 1 | True | Thông báo khẩn khi chuyển trạng thái hoặc phản hồi lệnh |
-| 3 | `gascheck/n19/status` | ESP32 → Broker (Uplink) | 1 | True | Quản lý vòng đời (Online / Offline LWT), IP, Uptime |
-| 4 | `gascheck/n19/cmd` | Broker → ESP32 (Downlink) | 1 | False | Gửi lệnh từ xa (Reset, Test còi, Ping) |
+| 2 | `gascheck/n19/event` | ESP32 → Broker (Uplink) | 0 | True | Thông báo khẩn khi chuyển trạng thái hoặc phản hồi lệnh |
+| 3 | `gascheck/n19/status` | ESP32 → Broker (Uplink) | 0 (LWT: 1) | True | Online (heartbeat 30 s) / Offline (LWT), IP, Uptime |
+| 4 | `gascheck/n19/cmd` | Broker → ESP32 (Downlink) | 0 khi ESP32 subscribe (Node-RED publish QoS 1) | False | Gửi lệnh từ xa (Reset, Test còi, Ping) |
+
+> **Lưu ý QoS:** thư viện PubSubClient trên ESP32 chỉ publish được QoS 0 và mặc định subscribe QoS 0. Chỉ gói Last Will (offline) được đăng ký QoS 1. Muốn event/cmd đạt QoS 1 thật cần đổi sang thư viện hỗ trợ (ví dụ `esp-mqtt` của ESP-IDF) hoặc gọi `subscribe(TOPIC_CMD, 1)`.
 
 ---
 
