@@ -168,7 +168,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                     Còi báo động (Active Buzzer)
                   </p>
                   <p className="font-mono text-xs text-slate-500">
-                    binary_sensor.n19_alarm_buzzer · GPIO14
+                    binary_sensor.n19_alarm_buzzer · GPIO23
                   </p>
                 </div>
               </div>
@@ -189,7 +189,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                     Cửa sổ Mô phỏng (SG90 Micro Servo)
                   </p>
                   <p className="font-mono text-xs text-slate-500">
-                    cover.n19_window_servo · GPIO13 PWM
+                    cover.n19_window_servo · GPIO18 PWM
                   </p>
                 </div>
               </div>

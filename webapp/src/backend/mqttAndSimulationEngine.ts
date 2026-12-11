@@ -43,6 +43,7 @@ export interface FullSystemSnapshot {
   mode: DataSourceMode;
   demoScenario: DemoPresetScenario;
   scenarioRunner: LeakScenarioRunnerState;
+  testAlarmActive: boolean;
   telemetry: TelemetryPayload | null;
   effectiveState: ReturnType<typeof resolveEffectiveSystemState>;
   esp32Health: Esp32HealthStatus;
@@ -56,7 +57,7 @@ export interface FullSystemSnapshot {
 
 export class GasCheckEngine {
   private storage: StorageService;
-  private mode: DataSourceMode = 'LIVE';
+  private mode: DataSourceMode = 'DEMO';
   private demoScenario: DemoPresetScenario = 'NORMAL';
   private demoTargetAdc = 685;
   private demoSensorFault = false;
@@ -78,12 +79,14 @@ export class GasCheckEngine {
   private mqttError: string | null = null;
 
   private scenarioTimer: ReturnType<typeof setTimeout> | null = null;
+  private testAlarmTimer: ReturnType<typeof setTimeout> | null = null;
+  private testAlarmActive = false;
   private simulationTickTimer: ReturnType<typeof setInterval> | null = null;
   private scenarioRunner: LeakScenarioRunnerState = {
     active: false,
     stepIndex: 0,
     totalSteps: 5,
-    stepLabelVi: 'Chế độ Trực tiếp (LIVE)',
+    stepLabelVi: 'Sẵn sàng chạy kịch bản mô phỏng 3D',
     startedAt: null,
   };
 
@@ -92,9 +95,31 @@ export class GasCheckEngine {
 
   constructor(storage: StorageService) {
     this.storage = storage;
-    this.mode = 'LIVE';
-    this.currentTelemetry = null;
+    this.mode = process.env.GASCHECK_DEFAULT_MODE === 'LIVE' ? 'LIVE' : 'DEMO';
+    this.seedInitialDemoTelemetry();
+    this.startSimulationLoop();
     this.initMqttClient();
+  }
+
+  private seedInitialDemoTelemetry(): void {
+    const now = Date.now();
+    this.currentTelemetry = {
+      device_id: 'n19-gascheck-01',
+      gas_raw: 685,
+      gas_filtered: 685,
+      state: 'NORMAL',
+      led: 'GREEN',
+      buzzer: false,
+      window: 'CLOSED',
+      servo_angle: 0,
+      sensor_fault: false,
+      rssi: -58,
+      uptime_sec: this.uptimeCounter,
+      timestamp: now,
+      is_simulation: true,
+      seq_id: this.seqCounter++,
+    };
+    this.storage.addTelemetry(this.currentTelemetry);
   }
 
   public subscribe(listener: (event: { type: string; payload: unknown }) => void): () => void {
@@ -245,7 +270,7 @@ export class GasCheckEngine {
         gas_filtered: filteredAdc,
         state: hw.state,
         led: hw.led,
-        buzzer: hw.buzzer,
+        buzzer: this.testAlarmActive ? true : hw.buzzer,
         window: hw.window,
         servo_angle: hw.servoAngle,
         sensor_fault: this.demoSensorFault,
@@ -299,6 +324,9 @@ export class GasCheckEngine {
   public setMode(nextMode: DataSourceMode): FullSystemSnapshot {
     this.stopScenarioRunner();
     this.mode = nextMode;
+    if (nextMode === 'DEMO' && !this.currentTelemetry) {
+      this.seedInitialDemoTelemetry();
+    }
     this.broadcastSnapshot();
     return this.getSnapshot();
   }
@@ -573,6 +601,39 @@ export class GasCheckEngine {
             seq_id: this.seqCounter++,
           };
           this.ingestValidTelemetry(nextTelemetry, prev);
+        } else if (cmdReq.command === 'TEST_ALARM' && this.currentTelemetry) {
+          if (this.testAlarmTimer) {
+            clearTimeout(this.testAlarmTimer);
+          }
+          this.testAlarmActive = true;
+          this.currentTelemetry = {
+            ...this.currentTelemetry,
+            buzzer: true,
+            timestamp: Date.now(),
+            seq_id: this.seqCounter++,
+          };
+          this.broadcastSnapshot();
+          this.testAlarmTimer = setTimeout(() => {
+            this.testAlarmActive = false;
+            this.testAlarmTimer = null;
+            if (this.currentTelemetry && this.mode === 'DEMO') {
+              const thresholdsNow = this.storage.getThresholds();
+              const hwNow = deriveHardwareStateFromAdc(
+                this.currentTelemetry.gas_raw,
+                this.demoSensorFault,
+                this.currentTelemetry.state,
+                thresholdsNow
+              );
+              this.currentTelemetry = {
+                ...this.currentTelemetry,
+                buzzer: hwNow.buzzer,
+                led: hwNow.led,
+                timestamp: Date.now(),
+                seq_id: this.seqCounter++,
+              };
+            }
+            this.broadcastSnapshot();
+          }, 3500);
         }
       } else if (this.mqttClient && this.mqttBrokerConnected) {
         this.mqttClient.publish(
@@ -651,6 +712,7 @@ export class GasCheckEngine {
       mode: this.mode,
       demoScenario: this.demoScenario,
       scenarioRunner: this.scenarioRunner,
+      testAlarmActive: this.testAlarmActive,
       telemetry: activeTelemetry,
       effectiveState,
       esp32Health: {

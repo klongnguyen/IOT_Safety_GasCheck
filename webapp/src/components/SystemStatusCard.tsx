@@ -112,7 +112,7 @@ export const SystemStatusCard: React.FC<SystemStatusCardProps> = ({
               <span className={`font-mono font-semibold ${cfg.stateText}`}>{cfg.codeLabel}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono">
-                NGUỒN: ESP32 MQTT (LIVE)
+                {mode === 'DEMO' ? 'NGUỒN: MÔ PHỎNG 3D (DEMO)' : 'NGUỒN: ESP32 MQTT (LIVE)'}
               </span>
             </div>
 

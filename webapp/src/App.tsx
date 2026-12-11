@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Bell,
+  Box,
   ChevronLeft,
   ChevronRight,
   Cpu,
@@ -11,7 +12,7 @@ import {
   LayoutDashboard,
   Menu,
   Moon,
-  Radio,
+  Play,
   Settings,
   ShieldAlert,
   Sun,
@@ -36,6 +37,10 @@ import { GasGauge } from './components/GasGauge';
 import { DeviceStatusCards } from './components/DeviceStatusCard';
 import { GasHistoryChart, TimeRangeOption } from './components/GasHistoryChart';
 import { NotificationCenter } from './components/NotificationCenter';
+import { DemoControls } from './components/DemoControls';
+import { GasCheckTwin3D } from './components/twin3d/GasCheckTwin3D';
+import { TwinComponentId } from './components/twin3d/types';
+import { DigitalTwin3DPage } from './components/pages/DigitalTwin3DPage';
 import { GasMonitorPage } from './components/pages/GasMonitorPage';
 import { DevicesPage } from './components/pages/DevicesPage';
 import { AlertsPage } from './components/pages/AlertsPage';
@@ -44,6 +49,7 @@ import { SettingsPage } from './components/pages/SettingsPage';
 
 export type NavSectionId =
   | 'overview'
+  | 'digital-twin-3d'
   | 'gas-monitor'
   | 'devices'
   | 'alerts'
@@ -56,6 +62,7 @@ const NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'overview', label: 'Tổng quan', icon: LayoutDashboard },
+  { id: 'digital-twin-3d', label: 'Mô hình 3D', icon: Box },
   { id: 'gas-monitor', label: 'Giám sát khí gas', icon: Gauge },
   { id: 'devices', label: 'Thiết bị', icon: Cpu },
   { id: 'alerts', label: 'Cảnh báo & Thông báo', icon: ShieldAlert },
@@ -69,6 +76,7 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notificationDrawerOpen, setNotificationDrawerOpen] = useState(false);
   const [selectedAlertId, setSelectedAlertId] = useState<string | null>(null);
+  const [overviewTwinSelectedId, setOverviewTwinSelectedId] = useState<TwinComponentId | null>(null);
 
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
@@ -552,15 +560,45 @@ export default function App() {
 
             {/* Right Zone: Mode Switch + Notification Bell + Dark Mode Toggle */}
             <div className="flex items-center gap-2.5 shrink-0">
-              {/* LIVE MQTT Mode Indicator */}
+              {/* LIVE MQTT / DEMO 3D Mode Switcher */}
               <div
-                className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-300"
+                role="group"
+                aria-label="Chuyển đổi chế độ nguồn dữ liệu"
+                className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800"
               >
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                </span>
-                <span>CHẾ ĐỘ TRỰC TIẾP (LIVE)</span>
+                <button
+                  type="button"
+                  onClick={() => handleSelectMode('DEMO')}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                    mode === 'DEMO'
+                      ? 'bg-cyan-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                  }`}
+                >
+                  <Box className="h-3.5 w-3.5" />
+                  <span>DEMO 3D</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectMode('LIVE')}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                    mode === 'LIVE'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                  }`}
+                >
+                  <span className="relative flex h-2 w-2">
+                    {mode === 'LIVE' && (
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-200 opacity-75"></span>
+                    )}
+                    <span
+                      className={`relative inline-flex rounded-full h-2 w-2 ${
+                        mode === 'LIVE' ? 'bg-white' : 'bg-emerald-500'
+                      }`}
+                    ></span>
+                  </span>
+                  <span>LIVE MQTT</span>
+                </button>
               </div>
 
               {/* Notification Center Bell Button */}
@@ -616,6 +654,80 @@ export default function App() {
                   onReset={() => handleSendCommand('REQUEST_RESET')}
                 />
 
+                {/* 4.1.5 Interactive 3D Digital Twin Live Panel */}
+                <section
+                  aria-label="Mô hình 3D tương tác đồng bộ IoT"
+                  className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900"
+                >
+                  <div className="mb-3 flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Box className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                        <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                          Mô hình Sa bàn 3D Tương tác (Digital Twin V2)
+                        </h3>
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                        Đồng bộ thời gian thực với cảm biến MQ2, 3 LED, còi Buzzer và cơ cấu Servo mở cửa sổ SG90.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleTriggerScenario('NORMAL')}
+                        className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 cursor-pointer"
+                      >
+                        NORMAL
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleTriggerScenario('WARNING')}
+                        className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
+                      >
+                        WARNING
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleTriggerScenario('DANGER')}
+                        className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
+                      >
+                        DANGER
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRunGasLeakScenario}
+                        className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-700 cursor-pointer"
+                      >
+                        <Play className="h-3 w-3 fill-current" />
+                        <span>Diễn tập rò rỉ</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <GasCheckTwin3D
+                    compact
+                    telemetry={telemetry}
+                    effectiveState={effectiveStateInfo.effectiveState}
+                    thresholds={thresholds}
+                    esp32Online={esp32Online}
+                    mqttConnected={mqttConnected}
+                    testAlarmActive={snapshot?.testAlarmActive ?? false}
+                    darkMode={darkMode}
+                    selectedId={overviewTwinSelectedId}
+                    onSelectComponent={(id) => {
+                      setOverviewTwinSelectedId(id);
+                      if (id === 'gas_cylinder') {
+                        handleTriggerScenario(
+                          (telemetry?.gas_raw ?? 0) >= thresholds.danger ? 'RECOVERY' : 'DANGER'
+                        );
+                      } else if (id === 'esp32_board' || id === 'led_triad' || id === 'buzzer') {
+                        handleSendCommand('TEST_ALARM');
+                      }
+                    }}
+                    onExpandToFullPage={() => setActiveNav('digital-twin-3d')}
+                  />
+                </section>
+
                 {/* 4.2 MQ2 Gas Monitoring Gauge + 4.3 Device Status Cards */}
                 <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
                   <div className="xl:col-span-5">
@@ -652,7 +764,77 @@ export default function App() {
                   selectedRangeMinutes={selectedRangeMinutes}
                   onSelectRangeMinutes={handleSelectRangeMinutes}
                 />
+
+                {/* 4.5 Simulation Workbench (synced with 3D Twin & Dashboard) */}
+                <DemoControls
+                  mode={mode}
+                  activeScenario={snapshot?.demoScenario ?? 'NORMAL'}
+                  currentAdc={telemetry?.gas_raw ?? 685}
+                  thresholds={thresholds}
+                  scenarioRunner={
+                    snapshot?.scenarioRunner ?? {
+                      active: false,
+                      stepIndex: 0,
+                      totalSteps: 5,
+                      stepLabelVi: 'Sẵn sàng chạy kịch bản mô phỏng',
+                      startedAt: null,
+                    }
+                  }
+                  onSelectMode={handleSelectMode}
+                  onTriggerScenario={handleTriggerScenario}
+                  onChangeCustomAdc={handleChangeCustomAdc}
+                  onRunGasLeakScenario={handleRunGasLeakScenario}
+                />
               </div>
+            )}
+
+            {/* View 1.5: Interactive 3D Digital Twin Studio */}
+            {activeNav === 'digital-twin-3d' && (
+              <DigitalTwin3DPage
+                mode={mode}
+                activeScenario={snapshot?.demoScenario ?? 'NORMAL'}
+                scenarioRunner={
+                  snapshot?.scenarioRunner ?? {
+                    active: false,
+                    stepIndex: 0,
+                    totalSteps: 5,
+                    stepLabelVi: 'Sẵn sàng chạy kịch bản mô phỏng 3D',
+                    startedAt: null,
+                  }
+                }
+                testAlarmActive={snapshot?.testAlarmActive ?? false}
+                telemetry={telemetry}
+                effectiveState={effectiveStateInfo.effectiveState}
+                esp32Health={
+                  snapshot?.esp32Health ?? {
+                    online: false,
+                    lastSeen: null,
+                    rssi: null,
+                    uptimeSec: null,
+                    firmwareVersion: 'v2.4.0-esp32-n19',
+                    ipAddress: null,
+                    freeHeapBytes: null,
+                  }
+                }
+                mqttStatus={
+                  snapshot?.mqttStatus ?? {
+                    connected: false,
+                    brokerUrl: 'mqtt://broker.hivemq.com:1883',
+                    lastMessageAt: null,
+                    reconnectCount: 0,
+                    subscribedTopics: [],
+                    error: null,
+                  }
+                }
+                thresholds={thresholds}
+                lastCommandResult={snapshot?.lastCommandResult ?? null}
+                darkMode={darkMode}
+                onSelectMode={handleSelectMode}
+                onTriggerScenario={handleTriggerScenario}
+                onChangeCustomAdc={handleChangeCustomAdc}
+                onRunGasLeakScenario={handleRunGasLeakScenario}
+                onSendCommand={handleSendCommand}
+              />
             )}
 
             {/* View 2: Detailed Gas Monitoring */}

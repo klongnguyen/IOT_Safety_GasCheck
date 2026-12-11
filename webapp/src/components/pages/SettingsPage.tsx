@@ -236,10 +236,30 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <div className="mt-4 space-y-2.5 text-xs">
               <div className="flex items-center justify-between py-1">
                 <span className="text-slate-500">Chế độ Nguồn Dữ liệu:</span>
-                <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                  LIVE (MQTT TRỰC TIẾP)
-                </span>
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => onSelectMode('DEMO')}
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                      mode === 'DEMO'
+                        ? 'bg-cyan-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                    }`}
+                  >
+                    DEMO 3D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectMode('LIVE')}
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                      mode === 'LIVE'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                    }`}
+                  >
+                    LIVE MQTT
+                  </button>
+                </div>
               </div>
 
               <div className="flex items-center justify-between py-1">

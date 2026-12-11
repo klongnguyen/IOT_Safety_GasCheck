@@ -5,6 +5,8 @@ package-lock.json
 # PlatformIO
 .pio/
 .vscode/
+simulation/firmware.bin
+simulation/firmware.elf
 
 # Temporary & Lock files
 ~$*.xlsx
