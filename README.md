@@ -1,3 +1,5 @@
+> **Cập nhật giao diện 12/12/2026:** Dashboard có hai gauge MQ2/MQ135, quạt riêng, biểu đồ hai cảm biến; LIVE/DEMO và lịch sử/cảnh báo tách nguồn. Reset LIVE chờ phản hồi MQTT thật (timeout 10 giây). Xem [báo cáo hoàn thiện UI](docs/UI_COMPLETION_REPORT.md). Các ngưỡng và cấu hình Wokwi đã thử bởi người dùng được giữ nguyên.
+
 # GasCheck — Đề tài 06: Safety, cảnh báo rò rỉ gas & chất lượng không khí
 
 Bản cập nhật 12/12/2026 cho **mô phỏng học tập**, bối cảnh căn bếp gia đình sử dụng bình LPG. Tận dụng ESP32, FSM, HiveMQ, Node-RED và giao diện WebApp/Digital Twin hiện có.

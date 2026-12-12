@@ -10,9 +10,10 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { AlertEvent, AlertSeverity } from '../shared/gascheckCore';
+import { AlertEvent, AlertSeverity, DataSourceMode } from '../shared/gascheckCore';
 
 interface NotificationCenterProps {
+  mode?: DataSourceMode;
   open: boolean;
   alerts: AlertEvent[];
   onClose: () => void;
@@ -23,12 +24,15 @@ interface NotificationCenterProps {
 
 export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   open,
-  alerts,
+  alerts: allAlerts,
+  mode,
   onClose,
   onAcknowledgeAlert,
   onMarkAllRead,
   onViewAlertDetail,
 }) => {
+  const source = mode ?? (allAlerts[0]?.isSimulation ? 'DEMO' : 'LIVE');
+  const alerts = allAlerts.filter(a => a.isSimulation === (source === 'DEMO'));
   const [severityFilter, setSeverityFilter] = useState<'ALL' | AlertSeverity>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -90,7 +94,8 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
     >
       <aside
         role="dialog"
-        aria-label="Trung tâm thông báo cảnh báo khí gas"
+        aria-label="Trung tâm thông báo gas và chất lượng không khí"
+        aria-modal="true"
         className="flex h-full w-full max-w-lg flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
@@ -103,7 +108,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 Trung tâm Thông báo & Sự kiện
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Vòng đời sự kiện: NEW → ACKNOWLEDGED → RESOLVED
+                Nguồn {source} · NEW → ACKNOWLEDGED → RESOLVED
               </p>
             </div>
           </div>
@@ -143,7 +148,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
           </div>
 
           <div className="flex items-center gap-1 rounded-lg bg-slate-200/70 p-1 dark:bg-slate-800">
-            {(['ALL', 'CRITICAL', 'WARNING', 'FAULT'] as const).map((sev) => (
+            {(['ALL', 'CRITICAL', 'WARNING', 'FAULT', 'INFO'] as const).map((sev) => (
               <button
                 key={sev}
                 type="button"
@@ -196,7 +201,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className={`font-mono font-bold ${style.text}`}>{style.label}</span>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono">{alert.isSimulation ? 'SIMULATION' : 'LIVE'}</span>
+                          <span className="font-mono">{alert.isSimulation ? 'DEMO' : 'LIVE'}</span>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
                             {alert.lifecycle}
@@ -224,14 +229,14 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                         <span className="font-mono">ID: {alert.id}</span>
                         <span aria-hidden="true">·</span>
                         <span>
-                          Khi phát hiện:{' '}
+                          MQ2 tham chiếu:{' '}
                           <strong className="font-mono text-slate-800 dark:text-slate-200 tabular-nums">
                             {alert.gasRawAtTrigger} ADC
                           </strong>
                         </span>
                         <span aria-hidden="true">·</span>
                         <span>
-                          Đỉnh:{' '}
+                          Đỉnh MQ2:{' '}
                           <strong className="font-mono text-slate-800 dark:text-slate-200 tabular-nums">
                             {alert.peakGasRaw} ADC
                           </strong>
@@ -251,7 +256,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                                 : '--'
                             }`}
                           {alert.lifecycle === 'RESOLVED' &&
-                            `Đã phục hồi an toàn lúc ${
+                            `Sự kiện kết thúc lúc ${
                               alert.resolvedAt
                                 ? new Date(alert.resolvedAt).toLocaleTimeString('vi-VN')
                                 : '--'
@@ -292,7 +297,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
 
         {/* Footer Safety Note */}
         <div className="border-t border-slate-200 bg-slate-50 px-5 py-3 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
-          Lưu ý an toàn: Nút <strong>Xác nhận (ACK)</strong> chỉ đánh dấu người vận hành đã nhận thông báo, không tắt còi Buzzer hoặc mở lại van gas Servo khi khí gas chưa về ngưỡng NORMAL.
+          Lưu ý an toàn: Nút <strong>Xác nhận (ACK)</strong> chỉ đánh dấu người vận hành đã nhận thông báo, không reset cảnh báo, tắt còi hoặc mở lại van gas. Thiết bị tiếp tục do firmware điều khiển.
         </div>
       </aside>
     </div>

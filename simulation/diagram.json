@@ -149,7 +149,9 @@
       "id": "mq2",
       "top": -90,
       "left": -220,
-      "attrs": {}
+      "attrs": {
+        "gas": "0.1"
+      }
     },
     {
       "type": "wokwi-potentiometer",
@@ -352,7 +354,7 @@
       []
     ],
     [
-      "mq2:AO",
+      "mq2:AOUT",
       "esp:34",
       "green",
       []

@@ -32,7 +32,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   darkMode,
   onToggleDarkMode,
   mode,
-  onSelectMode,
   mqttStatus,
   thresholds,
   onSaveThresholds,
@@ -69,6 +68,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   const handleSubmitThresholds = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (mode !== 'DEMO') return;
     const res = await onSaveThresholds({
       warning: Number(warningInput),
       danger: Number(dangerInput),
@@ -76,7 +76,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     if (res.ok) {
       setThresholdFeedback({
         ok: true,
-        message: 'Đã lưu cấu hình ngưỡng mô phỏng và đồng bộ với bộ kiểm tra an toàn.',
+        message: 'Đã lưu ngưỡng cho DEMO. Firmware ESP32 và các ngưỡng LIVE không thay đổi.',
       });
     } else {
       setThresholdFeedback({
@@ -127,7 +127,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <div className="flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800">
                 <div>
                   <p className="text-sm font-medium text-slate-900 dark:text-white">
-                    Đơn vị Đo Cảm biến MQ2
+                    Tín hiệu cảm biến MQ2 / MQ135
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Sử dụng giá trị 12-bit ADC (0–4095) chuẩn ESP32 để đảm bảo tính trung thực kỹ thuật.
@@ -236,30 +236,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <div className="mt-4 space-y-2.5 text-xs">
               <div className="flex items-center justify-between py-1">
                 <span className="text-slate-500">Chế độ Nguồn Dữ liệu:</span>
-                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => onSelectMode('DEMO')}
-                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                      mode === 'DEMO'
-                        ? 'bg-cyan-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
-                    }`}
-                  >
-                    DEMO 3D
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSelectMode('LIVE')}
-                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                      mode === 'LIVE'
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
-                    }`}
-                  >
-                    LIVE MQTT
-                  </button>
-                </div>
+                <span className="font-mono font-semibold text-cyan-700 dark:text-cyan-400">{mode} · đổi nguồn trên header</span>
               </div>
 
               <div className="flex items-center justify-between py-1">
@@ -299,10 +276,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <div className="flex items-center gap-2">
               <Sliders className="h-5 w-5 text-cyan-600 dark:text-cyan-400" />
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                4. Cấu hình Ngưỡng Cảnh báo (Thresholds)
+                4. Ngưỡng mô phỏng DEMO
               </h2>
             </div>
 
+            <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">Chỉ ảnh hưởng bộ mô phỏng DEMO. Không gửi cấu hình đến ESP32. Firmware LIVE cố định: MQ2 WARNING 1500 / phục hồi 1300, DANGER 2500 / phục hồi 2200 ADC; MQ135 POOR 2000 / phục hồi 1800 ADC.</p>
+            {mode === 'LIVE' && <p className="mt-2 rounded-lg bg-cyan-50 p-3 text-xs text-cyan-800 dark:bg-cyan-950/40 dark:text-cyan-200">Đang dùng LIVE: chỉnh ngưỡng DEMO được khóa. Chuyển nguồn tại header để chỉnh mô phỏng.</p>}
             <form onSubmit={handleSubmitThresholds} className="mt-4 space-y-4">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
@@ -314,6 +293,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   </label>
                   <input
                     id="input-warning-threshold"
+                    disabled={mode !== 'DEMO'}
                     type="number"
                     min={300}
                     max={3500}
@@ -332,6 +312,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   </label>
                   <input
                     id="input-danger-threshold"
+                    disabled={mode !== 'DEMO'}
                     type="number"
                     min={500}
                     max={4050}
@@ -359,10 +340,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 </span>
                 <button
                   type="submit"
+                  disabled={mode !== 'DEMO'}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-700 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Save className="h-3.5 w-3.5" />
-                  Lưu Ngưỡng
+                  Lưu ngưỡng DEMO
                 </button>
               </div>
             </form>

@@ -1,6 +1,7 @@
 import mqtt, { MqttClient } from 'mqtt';
 import {
   AlertEvent,
+  DEFAULT_THRESHOLDS,
   CommandRequest,
   CommandValidationResult,
   DataSourceMode,
@@ -21,6 +22,7 @@ import {
 import { StateLogEntry, StorageService } from './storageService.ts';
 
 export type DemoPresetScenario =
+  | 'GAS_PERSISTENT'
   | 'AIR_POOR'
   | 'NORMAL'
   | 'WARNING'
@@ -53,7 +55,7 @@ export interface FullSystemSnapshot {
   alerts: AlertEvent[];
   unreadAlertCount: number;
   stateLogs: StateLogEntry[];
-  lastCommandResult: (CommandValidationResult & { command: string; timestamp: number }) | null;
+  lastCommandResult: (CommandValidationResult & { command: string; timestamp: number; deviceId?: string; source?: DataSourceMode }) | null;
 }
 
 export class GasCheckEngine {
@@ -94,15 +96,49 @@ export class GasCheckEngine {
     startedAt: null,
   };
 
-  private lastCommandResult: (CommandValidationResult & { command: string; timestamp: number }) | null = null;
+  private lastCommandResult: (CommandValidationResult & { command: string; timestamp: number; deviceId?: string; source?: DataSourceMode }) | null = null;
   private listeners: Set<(event: { type: string; payload: unknown }) => void> = new Set();
 
-  constructor(storage: StorageService) {
+  private commandTimeoutMs = 10_000;
+  private pendingCommand: { request: CommandRequest; sentAt: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  private liveIpAddress: string | null = null;
+  private liveFirmwareVersion = 'N/A';
+  private liveFreeHeap: number | null = null;
+
+  constructor(storage: StorageService, options: { connectMqtt?: boolean; startTimers?: boolean; commandTimeoutMs?: number } = {}) {
     this.storage = storage;
     this.mode = process.env.GASCHECK_DEFAULT_MODE === 'LIVE' ? 'LIVE' : 'DEMO';
     this.seedInitialDemoTelemetry();
-    this.startSimulationLoop();
-    this.initMqttClient();
+    this.commandTimeoutMs = options.commandTimeoutMs ?? 10_000;
+    if (options.startTimers !== false) this.startSimulationLoop();
+    if (options.connectMqtt !== false) this.initMqttClient();
+  }
+
+  public dispose(): void {
+    this.stopScenarioRunner();
+    if (this.simulationTickTimer) clearInterval(this.simulationTickTimer);
+    if (this.testAlarmTimer) clearTimeout(this.testAlarmTimer);
+    if (this.pendingCommand) clearTimeout(this.pendingCommand.timer);
+    this.mqttClient?.end(true);
+  }
+
+  private requireDemo(): void {
+    if (this.mode !== 'DEMO') throw new Error('Chỉ sử dụng mô phỏng trong DEMO MODE.');
+  }
+
+  public newDemoSession(): FullSystemSnapshot {
+    this.requireDemo();
+    this.stopScenarioRunner();
+    if (this.testAlarmTimer) clearTimeout(this.testAlarmTimer);
+    this.testAlarmTimer = null; this.testAlarmActive = false;
+    this.demoValveLatched = false; this.demoAirPoor = false;
+    this.demoAirAdc = 680; this.demoTargetAdc = 685; this.demoSensorFault = false;
+    this.demoEsp32Online = true; this.demoMqttConnected = true; this.demoFreezeTimestamp = false;
+    this.demoScenario = 'NORMAL'; this.uptimeCounter = 0; this.lastCommandResult = null;
+    const now = Date.now();
+    this.storage.setAlerts(this.storage.getAlerts().map(a => a.isSimulation && a.lifecycle !== 'RESOLVED' ? {...a, lifecycle:'RESOLVED', resolvedAt:now, updatedAt:now} : a));
+    this.seedInitialDemoTelemetry(); this.broadcastSnapshot();
+    return this.getSnapshot();
   }
 
   private seedInitialDemoTelemetry(): void {
@@ -118,8 +154,8 @@ export class GasCheckEngine {
       servo_angle: 90,
       air_raw: 680, air_quality: 'NORMAL', fan: false, valve: 'OPEN', valve_latched: false,
       sensor_fault: false,
-      rssi: -58,
-      uptime_sec: this.uptimeCounter,
+      rssi: null,
+      uptime_sec: null,
       timestamp: now,
       is_simulation: true,
       seq_id: this.seqCounter++,
@@ -186,14 +222,16 @@ export class GasCheckEngine {
         this.mqttBrokerConnected = false;
       });
 
-      this.mqttClient.on('message', (topic, messageBuffer) => {
+      this.mqttClient.on('message', (topic, messageBuffer, packet) => {
         const rawString = messageBuffer.toString('utf-8');
         this.mqttLastMessageAt = Date.now();
 
         if (topic === MQTT_TOPICS.telemetry) {
-          this.handleIncomingLiveTelemetry(rawString);
+          if (!packet.retain) this.handleIncomingLiveTelemetry(rawString);
         } else if (topic === MQTT_TOPICS.status) {
-          this.handleIncomingLiveStatus(rawString);
+          this.handleIncomingLiveStatus(rawString, packet.retain);
+        } else if (topic === MQTT_TOPICS.event) {
+          this.handleIncomingLiveEvent(rawString, packet.retain);
         }
       });
     } catch (err) {
@@ -219,24 +257,45 @@ export class GasCheckEngine {
     this.liveEsp32Online = true;
     this.liveLastSeen = Date.now();
 
-    if (this.mode === 'LIVE') {
-      this.ingestValidTelemetry(parseRes.data, previousState);
-    }
+    this.ingestValidTelemetry(parseRes.data, previousState);
   }
 
-  private handleIncomingLiveStatus(rawString: string): void {
+  private handleIncomingLiveStatus(rawString: string, retained = false): void {
     try {
       const parsed = JSON.parse(rawString);
-      if (parsed && typeof parsed.online === 'boolean') {
-        this.liveEsp32Online = parsed.online;
-        this.liveLastSeen = Date.now();
-        if (this.mode === 'LIVE') {
-          this.broadcastSnapshot();
-        }
-      }
-    } catch {
-      // Ignore malformed status packet
-    }
+      if (parsed?.device_id !== (this.liveTelemetry?.device_id ?? 'n19-gascheck-01')) return;
+      const online = typeof parsed.online === 'boolean' ? parsed.online : parsed.status === 'online' ? true : parsed.status === 'offline' ? false : null;
+      if (online === null) return;
+      this.liveEsp32Online = online;
+      if (!retained) this.liveLastSeen = Date.now();
+      if (typeof parsed.ip === 'string') this.liveIpAddress = parsed.ip;
+      if (typeof parsed.firmware_version === 'string') this.liveFirmwareVersion = parsed.firmware_version;
+      if (typeof parsed.free_heap === 'number') this.liveFreeHeap = parsed.free_heap;
+      this.broadcastSnapshot();
+    } catch { /* Ignore malformed status packet. */ }
+  }
+
+  private handleIncomingLiveEvent(rawString: string, retained = false): void {
+    const pending = this.pendingCommand;
+    if (!pending || retained || Date.now() - pending.sentAt > this.commandTimeoutMs) return;
+    try {
+      const payload = JSON.parse(rawString);
+      if (payload.device_id !== pending.request.deviceId) return;
+      const command = payload.response === 'PONG' ? 'PING_STATUS' : payload.command;
+      if (command !== pending.request.command) return;
+      if (typeof payload.requested_at === 'number' && payload.requested_at !== pending.request.requestedAt) return;
+      if (typeof payload.timestamp === 'number' && payload.timestamp < pending.sentAt) return;
+      const accepted = payload.result === 'ACCEPTED' || (command === 'TEST_ALARM' && payload.result === 'EXECUTING') || payload.response === 'PONG';
+      if (!accepted && payload.result !== 'REJECTED') return;
+      clearTimeout(pending.timer); this.pendingCommand = null;
+      this.lastCommandResult = {
+        allowed: accepted, status: accepted ? 'ACK' : 'REJECTED',
+        code: accepted ? 'MQTT_DEVICE_ACCEPTED' : 'MQTT_DEVICE_REJECTED',
+        reasonVi: accepted ? 'ESP32 đã phản hồi MQTT xác nhận lệnh. Trạng thái cơ cấu tiếp tục theo telemetry.' : `ESP32 từ chối lệnh: ${typeof payload.message === 'string' ? payload.message : 'Điều kiện thiết bị chưa phù hợp.'}`,
+        command, timestamp: Date.now(), deviceId: payload.device_id, source: 'LIVE',
+      };
+      this.broadcastSnapshot();
+    } catch { /* Ignore malformed command response. */ }
   }
 
   private startSimulationLoop(): void {
@@ -246,6 +305,7 @@ export class GasCheckEngine {
 
     this.simulationTickTimer = setInterval(() => {
       if (this.mode !== 'DEMO') {
+        this.broadcastSnapshot();
         return;
       }
 
@@ -280,8 +340,8 @@ export class GasCheckEngine {
       valve: hw.window, valve_latched: hw.valveLatched, fan: hw.fan, air_raw: this.demoAirAdc, air_quality: hw.airPoor ? 'POOR' : 'NORMAL',
         servo_angle: hw.servoAngle,
         sensor_fault: this.demoSensorFault,
-        rssi: -57 - Math.floor(Math.random() * 4),
-        uptime_sec: this.uptimeCounter,
+        rssi: null,
+        uptime_sec: null,
         timestamp: Date.now(),
         is_simulation: true,
         seq_id: this.seqCounter++,
@@ -294,12 +354,12 @@ export class GasCheckEngine {
   }
 
   private ingestValidTelemetry(telemetry: TelemetryPayload, previousState: GasSystemState): void {
-    this.currentTelemetry = telemetry;
+    if (telemetry.is_simulation) this.currentTelemetry = telemetry;
     this.storage.addTelemetry(telemetry);
 
     if (telemetry.state !== previousState) {
       const noteMap: Record<GasSystemState, string> = {
-        NORMAL: 'Tín hiệu MQ2 ổn định trong ngưỡng an toàn. Đóng van gas Servo, bật LED xanh.',
+        NORMAL: 'Tín hiệu cảm biến dưới ngưỡng cảnh báo; trạng thái van theo telemetry, LED xanh.',
         WARNING: `Tín hiệu MQ2 (${telemetry.gas_raw} ADC) vượt ngưỡng WARNING. Kích hoạt LED vàng và còi cảnh báo.`,
         DANGER: `NGUY HIỂM! Giá trị MQ2 đạt ${telemetry.gas_raw} ADC. Bật LED đỏ, hú còi Buzzer liên tục, đóng van gas Servo 0° và bật quạt.`,
         RECOVERY: `Tín hiệu giảm xuống ${telemetry.gas_raw} ADC sau báo động đỏ. Giữ van gas đóng và quạt bật.`,
@@ -343,7 +403,7 @@ export class GasCheckEngine {
     if (stopRunner) {
       this.stopScenarioRunner();
     }
-    this.mode = 'DEMO';
+    this.requireDemo();
     this.demoScenario = scenario;
     const thresholds = this.storage.getThresholds();
 
@@ -367,6 +427,10 @@ export class GasCheckEngine {
       case 'WARNING':
         this.demoTargetAdc = Math.min(thresholds.danger - 180, thresholds.warning + 360); // ~1860
 
+        break;
+      case 'GAS_PERSISTENT':
+        this.demoValveLatched = true;
+        this.demoTargetAdc = 3300;
         break;
       case 'DANGER':
         this.demoTargetAdc = Math.min(3900, thresholds.danger + 480); // ~2880
@@ -425,8 +489,8 @@ export class GasCheckEngine {
       valve: hw.window, valve_latched: hw.valveLatched, fan: hw.fan, air_raw: this.demoAirAdc, air_quality: hw.airPoor ? 'POOR' : 'NORMAL',
         servo_angle: hw.servoAngle,
         sensor_fault: this.demoSensorFault,
-        rssi: -58,
-        uptime_sec: this.uptimeCounter,
+        rssi: null,
+        uptime_sec: null,
         timestamp: Date.now(),
         is_simulation: true,
         seq_id: this.seqCounter++,
@@ -442,13 +506,14 @@ export class GasCheckEngine {
   }
 
   public setDemoAirAdc(adc: number): FullSystemSnapshot {
+    this.requireDemo();
     this.demoAirAdc = Math.max(0, Math.min(4095, Math.round(adc)));
     return this.setDemoCustomAdc(this.demoTargetAdc);
   }
 
   public setDemoCustomAdc(adcValue: number): FullSystemSnapshot {
     this.stopScenarioRunner();
-    this.mode = 'DEMO';
+    this.requireDemo();
     this.demoEsp32Online = true;
     this.demoMqttConnected = true;
     this.demoFreezeTimestamp = false;
@@ -474,8 +539,8 @@ export class GasCheckEngine {
       valve: hw.window, valve_latched: hw.valveLatched, fan: hw.fan, air_raw: this.demoAirAdc, air_quality: hw.airPoor ? 'POOR' : 'NORMAL',
       servo_angle: hw.servoAngle,
       sensor_fault: false,
-      rssi: -58,
-      uptime_sec: this.uptimeCounter,
+      rssi: null,
+      uptime_sec: null,
       timestamp: Date.now(),
       is_simulation: true,
       seq_id: this.seqCounter++,
@@ -489,7 +554,7 @@ export class GasCheckEngine {
 
   public startGasLeakScenarioRunner(): FullSystemSnapshot {
     this.stopScenarioRunner();
-    this.mode = 'DEMO';
+    this.requireDemo();
 
     const steps: Array<{ scenario: DemoPresetScenario; label: string; delayMs: number }> = [
       {
@@ -499,7 +564,7 @@ export class GasCheckEngine {
       },
       {
         scenario: 'WARNING',
-        label: 'Bước 2/5: Phát hiện nồng độ khí tăng (WARNING – 1860 ADC, LED Vàng, Buzzer cảnh báo)',
+        label: 'Bước 2/5: Phát hiện tín hiệu MQ2 tăng (WARNING – 1860 ADC, LED Vàng, Buzzer cảnh báo)',
         delayMs: 4500,
       },
       {
@@ -514,7 +579,7 @@ export class GasCheckEngine {
       },
       {
         scenario: 'NORMAL',
-        label: 'Bước 5/5: Hệ thống phục hồi an toàn (NORMAL – 680 ADC, Gas giảm; vẫn RECOVERY, van đóng)',
+        label: 'Bước 5/5: Tín hiệu giảm sau sự cố (NORMAL – 680 ADC, Gas giảm; vẫn RECOVERY, van đóng)',
         delayMs: 0,
       },
     ];
@@ -571,14 +636,14 @@ export class GasCheckEngine {
 
   public acknowledgeAlert(alertId: string, acknowledgedBy = 'Người vận hành'): FullSystemSnapshot {
     const alerts = this.storage.getAlerts();
-    const updated = alerts.map((a) => (a.id === alertId ? acknowledgeAlertEvent(a, acknowledgedBy, Date.now()) : a));
+    const updated = alerts.map((a) => (a.id === alertId && Boolean(a.isSimulation) === (this.mode === 'DEMO') ? acknowledgeAlertEvent(a, acknowledgedBy, Date.now()) : a));
     this.storage.setAlerts(updated);
     this.broadcastSnapshot();
     return this.getSnapshot();
   }
 
   public markAllAlertsRead(): FullSystemSnapshot {
-    const alerts = this.storage.getAlerts().map((a) => ({ ...a, read: true }));
+    const alerts = this.storage.getAlerts().map((a) => Boolean(a.isSimulation) === (this.mode === 'DEMO') ? ({ ...a, read: true }) : a);
     this.storage.setAlerts(alerts);
     this.broadcastSnapshot();
     return this.getSnapshot();
@@ -589,17 +654,25 @@ export class GasCheckEngine {
     snapshot: FullSystemSnapshot;
   } {
     const activeTelemetry = this.mode === 'DEMO' ? this.currentTelemetry : this.liveTelemetry;
-    const thresholds = this.storage.getThresholds();
-    const validation = validateSafetyCommand(cmdReq, activeTelemetry, thresholds);
+    const thresholds = this.mode === 'LIVE' ? DEFAULT_THRESHOLDS : this.storage.getThresholds();
+    const state = this.getSnapshot().effectiveState;
+    let validation = validateSafetyCommand(cmdReq, activeTelemetry, thresholds);
+    if (state.isStale || (this.mode === 'LIVE' && (!this.mqttClient || !this.mqttBrokerConnected)) || activeTelemetry?.device_id !== cmdReq.deviceId) {
+      validation = {allowed:false, status:'REJECTED', code:'DEVICE_UNAVAILABLE', reasonVi:'Không thể gửi lệnh: thiết bị ngoại tuyến, dữ liệu quá hạn hoặc không đúng thiết bị.'};
+    }
+    if (this.mode === 'LIVE' && this.pendingCommand) validation = {allowed:false,status:'REJECTED',code:'COMMAND_PENDING',reasonVi:'Đang chờ phản hồi lệnh trước. Vui lòng chờ hết thời gian phản hồi.'};
+    if (!validation.allowed && this.pendingCommand) return {validation,snapshot:this.getSnapshot()};
 
     this.lastCommandResult = {
       ...validation,
       command: cmdReq.command,
       timestamp: Date.now(),
+      source: this.mode, deviceId: cmdReq.deviceId,
     };
 
     if (validation.allowed) {
       if (this.mode === 'DEMO') {
+        this.lastCommandResult = {...this.lastCommandResult!, status:'ACK', code:'DEMO_EXECUTED', reasonVi:'Lệnh đã thực hiện trong mô phỏng DEMO; không gửi tới ESP32.'};
         if (cmdReq.command === 'REQUEST_RESET' && this.currentTelemetry) {
           this.demoSensorFault = false;
           this.demoScenario = 'NORMAL';
@@ -654,6 +727,12 @@ export class GasCheckEngine {
           }, 3500);
         }
       } else if (this.mqttClient && this.mqttBrokerConnected) {
+        const sentAt = Date.now();
+        this.pendingCommand = { request:cmdReq, sentAt, timer:setTimeout(() => {
+          this.pendingCommand = null;
+          this.lastCommandResult = {allowed:false,status:'TIMEOUT',code:'MQTT_RESPONSE_TIMEOUT',reasonVi:'Hết thời gian chờ phản hồi MQTT từ ESP32. Chưa thể xác nhận lệnh đã thực hiện.',command:cmdReq.command,timestamp:Date.now(),deviceId:cmdReq.deviceId,source:'LIVE'};
+          this.broadcastSnapshot();
+        },this.commandTimeoutMs) };
         this.mqttClient.publish(
           MQTT_TOPICS.cmd,
           JSON.stringify({
@@ -685,6 +764,9 @@ export class GasCheckEngine {
     const hysteresis = next.hysteresis ?? current.hysteresis;
     const staleTimeoutMs = next.staleTimeoutMs ?? current.staleTimeoutMs;
 
+    if (![warning,danger,hysteresis,staleTimeoutMs].every(Number.isFinite) || hysteresis < 0 || hysteresis >= warning || staleTimeoutMs < 1000 || staleTimeoutMs > 600000) {
+      return {ok:false,error:'Cấu hình phải là số hợp lệ; hysteresis từ 0 đến dưới WARNING, thời gian quá hạn từ 1000 đến 600000 ms.',snapshot:this.getSnapshot()};
+    }
     if (warning < 300 || warning > 3500) {
       return {
         ok: false,
@@ -709,7 +791,7 @@ export class GasCheckEngine {
   }
 
   public getSnapshot(): FullSystemSnapshot {
-    const thresholds = this.storage.getThresholds();
+    const thresholds = this.mode === 'LIVE' ? {...DEFAULT_THRESHOLDS} : this.storage.getThresholds();
     const isDemo = this.mode === 'DEMO';
     const activeTelemetry = isDemo ? this.currentTelemetry : this.liveTelemetry;
     const esp32Online = isDemo ? this.demoEsp32Online : this.liveEsp32Online;
@@ -724,42 +806,63 @@ export class GasCheckEngine {
       staleTimeoutMs: thresholds.staleTimeoutMs,
     });
 
-    const alerts = this.storage.getAlerts();
+    const alerts = this.storage.getAlerts(this.mode);
     const unreadAlertCount = alerts.filter((a) => !a.read).length;
 
     return {
       mode: this.mode,
       demoScenario: this.demoScenario,
       scenarioRunner: this.scenarioRunner,
-      testAlarmActive: this.testAlarmActive,
+      testAlarmActive: isDemo && this.testAlarmActive,
       telemetry: activeTelemetry,
       effectiveState,
       esp32Health: {
         online: esp32Online,
-        lastSeen: activeTelemetry?.timestamp ?? this.liveLastSeen,
+        lastSeen: activeTelemetry?.timestamp ?? (isDemo ? null : this.liveLastSeen),
         rssi: activeTelemetry?.rssi ?? null,
         uptimeSec: activeTelemetry?.uptime_sec ?? null,
-        firmwareVersion: 'v2.4.0-esp32-n19',
-        ipAddress: esp32Online ? '192.168.1.119' : null,
-        freeHeapBytes: esp32Online ? 214580 : null,
+        firmwareVersion: isDemo ? 'DEMO' : this.liveFirmwareVersion,
+        ipAddress: isDemo ? null : this.liveIpAddress,
+        freeHeapBytes: isDemo ? null : this.liveFreeHeap,
       },
       mqttStatus: {
         connected: mqttConnected,
         brokerUrl: process.env.MQTT_BROKER_URL || 'mqtt://broker.hivemq.com:1883',
         lastMessageAt: isDemo ? activeTelemetry?.timestamp ?? null : this.mqttLastMessageAt,
-        reconnectCount: this.mqttReconnectCount,
+        reconnectCount: isDemo ? 0 : this.mqttReconnectCount,
         subscribedTopics: [MQTT_TOPICS.telemetry, MQTT_TOPICS.event, MQTT_TOPICS.status],
-        error: isDemo && !this.demoMqttConnected ? 'Giả lập ngắt kết nối MQTT Broker (DEMO)' : this.mqttError,
+        error: isDemo ? (this.demoMqttConnected ? null : 'Giả lập ngắt kết nối MQTT Broker (DEMO)') : this.mqttError,
       },
       thresholds,
       alerts,
       unreadAlertCount,
-      stateLogs: this.storage.getStateLogs(),
-      lastCommandResult: this.lastCommandResult,
+      stateLogs: this.storage.getStateLogs(this.mode),
+      lastCommandResult: this.lastCommandResult?.source === this.mode ? this.lastCommandResult : null,
     };
   }
 
   private broadcastSnapshot(): void {
+    const snapshot = this.getSnapshot();
+    const eventCode = snapshot.effectiveState.effectiveState === 'OFFLINE' ? 'DEVICE_OFFLINE' : snapshot.effectiveState.effectiveState === 'STALE' ? 'DATA_STALE' : null;
+    const isSimulation = this.mode === 'DEMO';
+    const deviceId = snapshot.telemetry?.device_id ?? 'n19-gascheck-01';
+    const now = Date.now();
+    let changed = false;
+    const alerts = this.storage.getAlerts().map(a => {
+      if (a.isSimulation === isSimulation && a.deviceId === deviceId && ['DEVICE_OFFLINE','DATA_STALE'].includes(a.eventCode) && a.eventCode !== eventCode && a.lifecycle !== 'RESOLVED') {
+        changed = true; return {...a,lifecycle:'RESOLVED' as const,resolvedAt:now,updatedAt:now};
+      }
+      return a;
+    });
+    if (eventCode && !alerts.some(a => a.isSimulation === isSimulation && a.deviceId === deviceId && a.eventCode === eventCode && a.lifecycle !== 'RESOLVED')) {
+      changed = true;
+      alerts.unshift({id:`evt-${now}-${Math.random().toString(36).slice(2,7)}`,eventCode,severity:'WARNING',
+        title:eventCode === 'DEVICE_OFFLINE' ? 'Mất kết nối thiết bị hoặc MQTT' : 'Dữ liệu cảm biến quá hạn',
+        message:snapshot.effectiveState.descriptionVi,gasRawAtTrigger:snapshot.telemetry?.gas_raw ?? 0,
+        peakGasRaw:snapshot.telemetry?.gas_raw ?? 0,stateAtTrigger:snapshot.telemetry?.state ?? 'NORMAL',
+        timestamp:now,updatedAt:now,acknowledgedAt:null,acknowledgedBy:null,resolvedAt:null,read:false,lifecycle:'NEW',isSimulation,deviceId});
+    }
+    if (changed) this.storage.setAlerts(alerts);
     this.broadcast('system:snapshot', this.getSnapshot());
   }
 }

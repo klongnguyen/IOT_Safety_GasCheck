@@ -33,7 +33,7 @@ flows = [
     {
         "id": "ui_group_sensor",
         "type": "ui_group",
-        "name": "1. Giam sat Nong do Gas (MQ2)",
+        "name": "1. Giam sat Tin hieu MQ2 (MQ2)",
         "tab": "ui_tab_main",
         "order": 1,
         "disp": True,
@@ -355,7 +355,7 @@ if (currentState !== 'RECOVERY' || currentGas <= 25 || currentGas >= 1300 || flo
     });
     flow.set('eventLogs', logs);
     
-    return [null, { payload: 'CANH BAO: Nong do gas con cao (' + currentGas + '). Tu choi reset de bao ve an toan!' }];
+    return [null, { payload: 'CANH BAO: Tin hieu MQ2 con cao (' + currentGas + '). Tu choi reset de bao ve an toan!' }];
 }
 
 // Neu an toan -> Dong y phat goi tin xuong ESP32
@@ -520,7 +520,7 @@ return [{ payload: 'Thiet bi dang hoat dong binh thuong. Do tre: ' + Math.round(
         "width": "6",
         "height": "4",
         "gtype": "gage",
-        "title": "Nong do Gas (ADC 12-bit)",
+        "title": "Tin hieu MQ2 (ADC 12-bit)",
         "label": "ADC",
         "format": "{{value}}",
         "min": 0,
@@ -616,7 +616,7 @@ if (e.to_state === 'FAULT') {
 }
 if (e.from_state === 'DANGER' && e.to_state === 'RECOVERY') {
     return { payload: { alert: 'GAS_RECOVERY', severity: 'INFO',
-        message: 'Nong do gas da giam (' + e.gas_filtered + '). Van gas van dong, cho reset canh bao.' } };
+        message: 'Tin hieu MQ2 da giam (' + e.gas_filtered + '). Van gas van dong, cho reset canh bao.' } };
 }
 return null;""",
         "outputs": 1,
