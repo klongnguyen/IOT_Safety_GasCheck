@@ -10,6 +10,12 @@
 #define PIN_LED_YELLOW     26   // Yellow LED (Warning / Recovery state)
 #define PIN_LED_RED        27   // Red LED (Danger / Fault state)
 #define PIN_BUZZER         23   // Active/Passive Buzzer output
+#define PIN_MQ135          35   // Potentiometer simulates MQ135 analog signal
+#define PIN_FAN            19   // Blue LED simulates ventilation fan
+#define AIR_WARN_ON        2000
+#define AIR_WARN_OFF       1800
+#define SERVO_VALVE_CLOSED  0
+#define SERVO_VALVE_OPEN    90
 #define PIN_SERVO          18   // PWM output for SG90 Servo
 
 // ==========================================
@@ -30,8 +36,6 @@
 // ==========================================
 // 3. ACTUATOR SETTINGS
 // ==========================================
-#define SERVO_WINDOW_CLOSED    0     // Degree for closed window
-#define SERVO_WINDOW_OPEN      90    // Degree for open window (emergency ventilation)
 
 // ==========================================
 // 4. TIMING INTERVALS (milliseconds)

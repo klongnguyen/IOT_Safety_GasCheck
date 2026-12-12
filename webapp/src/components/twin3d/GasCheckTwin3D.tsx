@@ -380,7 +380,7 @@ export const GasCheckTwin3D = React.forwardRef<GasCheckTwin3DHandle, GasCheckTwi
             </span>
             <span className="text-slate-600">|</span>
             <span>
-              Cửa sổ:{' '}
+              Van gas:{' '}
               <strong className="text-cyan-300 tabular-nums">
                 {esp32Online && telemetry
                   ? `${telemetry.window} (${telemetry.servo_angle ?? 0}°)`

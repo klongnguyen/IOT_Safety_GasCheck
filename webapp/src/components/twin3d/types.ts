@@ -76,16 +76,14 @@ export const TWIN_COMPONENT_META: Record<TwinComponentId, TwinComponentMeta> = {
   },
   window_servo: {
     id: 'window_servo',
-    nameVi: 'Cửa sổ Thông gió & Servo SG90',
-    subtitleEn: 'SG90 Micro Servo Window Mechanism',
+    nameVi: 'Van gas mô phỏng & Servo SG90',
+    subtitleEn: 'SG90 Simulated Gas Valve',
     gpio: 'GPIO18 (PWM 50Hz · 0° / 90°)',
     category: 'actuator',
     cameraPreset: 'window_servo',
-    descriptionVi:
-      'Servo SG90 kéo thanh truyền mở cánh cửa sổ mini từ 0° (CLOSED) lên 90° (OPEN) ngay khi hệ thống đạt trạng thái DANGER và giữ mở suốt giai đoạn RECOVERY.',
-    safetyNoteVi:
-      'Khóa an toàn phần cứng: nghiêm cấm đóng cưỡng bức cửa sổ từ Dashboard khi khí gas vẫn ở mức DANGER.',
-    clickHintVi: 'Click để kiểm tra cơ cấu cửa sổ Servo và quy tắc khóa an toàn',
+    descriptionVi: 'Servo mô phỏng van gas LPG: 90° mở, 0° đóng khi MQ2 nguy hiểm. Van giữ đóng sau sự cố và sau reset cảnh báo.',
+    safetyNoteVi: 'Đóng van không bảo đảm ngăn rò rỉ ở thân bình hoặc chính van. Duy trì cảnh báo nếu gas còn cao. Chỉ mô phỏng học tập.',
+    clickHintVi: 'Xem van gas và chốt giữ đóng',
   },
   esp32_board: {
     id: 'esp32_board',
@@ -163,9 +161,9 @@ export const CAMERA_PRESETS: CameraPresetConfig[] = [
   },
   {
     id: 'window_servo',
-    labelVi: 'Cửa sổ Servo',
+    labelVi: 'Van gas Servo',
     position: [2.6, 2.9, 2.2],
-    target: [1.15, 1.95, -2.2],
+    target: [1.15, 0.7, -1.5],
   },
   {
     id: 'control_panel',

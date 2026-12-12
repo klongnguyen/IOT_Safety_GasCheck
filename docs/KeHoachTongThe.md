@@ -1,3 +1,5 @@
+> Cập nhật phạm vi 12/12/2026: bản triển khai hiện hành dùng MQ2 + MQ135 (biến trở), Servo van gas và quạt mô phỏng. Xem README.md và TEST_REPORT.md; nội dung kế hoạch bên dưới là lịch sử trước bản cập nhật.
+
 > [!IMPORTANT]
 > **BẢN LƯU LỊCH SỬ — BASELINE V1.** Từ ngày 17/10/2026, danh sách linh kiện và logic actuator trong tài liệu này **không còn là thiết kế hiện hành**. GasCheck V2 dùng **MQ2 + ESP32 + 3 LED + buzzer + servo mở cửa sổ mini**, không dùng MQ135/quạt/relay/van gas mô phỏng. Xem **[Kiến trúc vật lý V2](KienTrucVatLy_GasCheck_V2.md)** và [README hiện hành](../README.md). Nội dung V1 dưới đây giữ nguyên để truy vết lịch sử dự án.
 

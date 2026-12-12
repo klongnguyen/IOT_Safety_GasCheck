@@ -51,7 +51,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
             Quản lý Thực thể Thiết bị (Home Assistant Entities)
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Cấu hình phần cứng GasCheck V2: ESP32 Controller, Cảm biến MQ2, 3 LED đơn, Còi Buzzer và Servo Cửa sổ.
+            Cấu hình phần cứng GasCheck V2: ESP32 Controller, Cảm biến MQ2, 3 LED đơn, Còi Buzzer và Servo Van gas.
           </p>
         </div>
 
@@ -68,7 +68,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
             <span className="font-semibold text-slate-900 dark:text-white">
               Nguyên tắc An toàn Phần cứng GasCheck V2:
             </span>{' '}
-            Hệ thống chỉ bao gồm <strong>ESP32, cảm biến MQ2, 3 LED (Xanh/Vàng/Đỏ), Buzzer và Servo mở cửa sổ mô phỏng</strong> (không sử dụng MQ135, quạt thông gió, relay hay van ngắt gas). Giao diện web tuyệt đối không cung cấp nút ép đóng cửa sổ hoặc tắt còi Buzzer khi đang ở trạng thái <strong>DANGER</strong>.
+            Hệ thống chỉ bao gồm <strong>ESP32, cảm biến MQ2, 3 LED (Xanh/Vàng/Đỏ), Buzzer và Servo van gas mô phỏng</strong> (MQ135 dùng biến trở analog; quạt dùng LED xanh dương; van gas dùng Servo, tất cả là mô phỏng). Giao diện web tuyệt đối không cung cấp nút mở lại van gas hoặc tắt còi Buzzer khi đang ở trạng thái <strong>DANGER</strong>.
           </div>
         </div>
       </div>
@@ -186,7 +186,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                 <Wind className="h-5 w-5 text-cyan-600 dark:text-cyan-400" />
                 <div>
                   <p className="text-sm font-medium text-slate-900 dark:text-white">
-                    Cửa sổ Mô phỏng (SG90 Micro Servo)
+                    Van gas Mô phỏng (SG90 Micro Servo)
                   </p>
                   <p className="font-mono text-xs text-slate-500">
                     cover.n19_window_servo · GPIO18 PWM
@@ -197,7 +197,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                 <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
                   {telemetry?.window ?? 'UNKNOWN'} ({telemetry?.servo_angle ?? 0}°)
                 </span>
-                <p className="text-[11px] text-slate-500">Mô phỏng cửa sổ thoát khí</p>
+                <p className="text-[11px] text-slate-500">Mô phỏng van gas thoát khí</p>
               </div>
             </div>
           </div>
@@ -243,7 +243,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                       2. Yêu cầu Đặt lại An toàn (REQUEST_RESET)
                     </h4>
                     <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                      Đóng cửa sổ Servo và đưa hệ thống từ RECOVERY về NORMAL. Sẽ bị <strong>từ chối (REJECT)</strong> nếu MQ2 &ge; {thresholds.warning} ADC.
+                      Đóng van gas Servo và đưa hệ thống từ RECOVERY về NORMAL. Sẽ bị <strong>từ chối (REJECT)</strong> nếu MQ2 &ge; {thresholds.warning} ADC.
                     </p>
                   </div>
                   <button
@@ -294,7 +294,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
           <div className="mt-4 flex items-start gap-2 border-t border-slate-100 pt-3 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
             <span>
-              Các thao tác cưỡng bức đóng cửa sổ hoặc tắt còi Buzzer khi đang rò rỉ khí gas đã bị khóa hoàn toàn để bảo vệ an toàn.
+              Các thao tác cưỡng bức đóng van gas hoặc tắt còi Buzzer khi đang rò rỉ khí gas đã bị khóa hoàn toàn để bảo vệ an toàn.
             </span>
           </div>
         </div>

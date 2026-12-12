@@ -1,12 +1,11 @@
 #pragma once
 
 #include <Arduino.h>
-#if __has_include(<ESP32Servo.h>)
-  #include <ESP32Servo.h>
-  #define USE_EXTERNAL_SERVO_LIB 1
-#else
-  #define USE_EXTERNAL_SERVO_LIB 0
+#ifndef GASCHECK_NATIVE_TEST
+#include <freertos/semphr.h>
 #endif
+// Built-in LEDC PWM keeps the simulated servo compatible with the pinned ESP32 core.
+#define USE_EXTERNAL_SERVO_LIB 0
 #include "config.h"
 
 enum SystemState {
@@ -30,10 +29,11 @@ inline const char* stateToString(SystemState state) {
 
 class GasStateManager {
 private:
+  SemaphoreHandle_t guard = nullptr;
   SystemState currentState;
   SystemState previousState;
 #if USE_EXTERNAL_SERVO_LIB
-  Servo windowServo;
+  Servo valveServo;
 #else
   #define SERVO_LEDC_CH   0
   #define SERVO_LEDC_FREQ 50
@@ -55,8 +55,13 @@ private:
   bool faultCandidate;
 
   // Actuator status
+  int latestGasRaw = 0;
+  bool valveLatched = false;
+  bool airPoor = false;
+  int airRaw = 0;
+  bool fanActive = false;
   bool buzzerActive;
-  int currentWindowAngle;
+  int currentValveAngle;
 
   // Test alarm (lenh TEST_ALARM tu xa) - do GasStateManager quan ly de khong tranh chap chan buzzer
   bool testAlarmOn;
@@ -76,12 +81,18 @@ public:
     faultTriggerTime(0),
     faultCandidate(false),
     buzzerActive(false),
-    currentWindowAngle(SERVO_WINDOW_CLOSED),
+    currentValveAngle(-1),
     testAlarmOn(false),
     testAlarmUntil(0) {}
 
+  void lock() { xSemaphoreTake(guard, portMAX_DELAY); }
+  void unlock() { xSemaphoreGive(guard); }
+
   void init() {
+    guard = xSemaphoreCreateMutex();
     pinMode(PIN_POT_GAS, INPUT);
+    pinMode(PIN_MQ135, INPUT);
+    pinMode(PIN_FAN, OUTPUT);
     pinMode(PIN_LED_GREEN, OUTPUT);
     pinMode(PIN_LED_YELLOW, OUTPUT);
     pinMode(PIN_LED_RED, OUTPUT);
@@ -95,8 +106,8 @@ public:
     // Setup Servo
 #if USE_EXTERNAL_SERVO_LIB
     ESP32PWM::allocateTimer(0);
-    windowServo.setPeriodHertz(50);
-    windowServo.attach(PIN_SERVO, 500, 2400);
+    valveServo.setPeriodHertz(50);
+    valveServo.attach(PIN_SERVO, 500, 2400);
 #else
   #if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
     ledcAttach(PIN_SERVO, SERVO_LEDC_FREQ, SERVO_LEDC_RES);
@@ -105,7 +116,7 @@ public:
     ledcAttachPin(PIN_SERVO, SERVO_LEDC_CH);
   #endif
 #endif
-    setWindow(SERVO_WINDOW_CLOSED);
+    setValve(SERVO_VALVE_OPEN);
 
     // Prime filter with initial reading
     int initVal = analogRead(PIN_POT_GAS);
@@ -128,12 +139,14 @@ public:
   // Evaluate transitions
   bool evaluate(int rawADC, int filteredADC, unsigned long currentMillis) {
     previousState = currentState;
+    latestGasRaw = rawADC;
 
-    // Bo qua 2 giay dau sau khi khoi dong de ADC on dinh, tranh xung ao
-    if (currentMillis < 2000) {
-      return false;
+    // Trip on raw OR filtered gas: do not delay the emergency behind filtering.
+    if (rawADC >= THRESHOLD_DANGER_ON || filteredADC >= THRESHOLD_DANGER_ON) {
+      valveLatched = true;
+      currentState = STATE_DANGER;
+      setValve(SERVO_VALVE_CLOSED);
     }
-
     // 1. Check Sensor Hardware Fault Heuristics
     bool isOutOfBounds = (rawADC <= FAULT_ADC_MIN || rawADC >= FAULT_ADC_MAX);
     if (isOutOfBounds) {
@@ -148,7 +161,7 @@ public:
       faultCandidate = false;
       if (currentState == STATE_FAULT) {
         // Recover from fault
-        currentState = STATE_NORMAL;
+        currentState = valveLatched ? STATE_RECOVERY : STATE_NORMAL;
       }
     }
 
@@ -172,10 +185,10 @@ public:
           break;
 
         case STATE_DANGER:
-          // Emergency ventilation must open immediately
-          setWindow(SERVO_WINDOW_OPEN);
+          // Gas supply valve must close immediately
+          setValve(SERVO_VALVE_CLOSED);
           // Hysteresis exit: only leave DANGER once gas drops below 2200
-          if (filteredADC < THRESHOLD_DANGER_OFF) {
+          if (filteredADC < THRESHOLD_DANGER_OFF && rawADC < THRESHOLD_DANGER_OFF) {
             currentState = STATE_RECOVERY;
           }
           break;
@@ -185,8 +198,8 @@ public:
           if (filteredADC >= THRESHOLD_DANGER_ON) {
             currentState = STATE_DANGER;
           }
-          // Window MUST remain open during RECOVERY until explicit ACK reset
-          setWindow(SERVO_WINDOW_OPEN);
+          // Valve remains closed throughout recovery and after reset
+          setValve(SERVO_VALVE_CLOSED);
           break;
 
         default:
@@ -194,6 +207,9 @@ public:
       }
     }
 
+    if (currentState == STATE_FAULT) valveLatched = true;
+    if (currentState == STATE_NORMAL && airPoor) currentState = STATE_WARNING;
+    if (currentState == STATE_WARNING && !airPoor && filteredADC < THRESHOLD_WARN_OFF) currentState = STATE_NORMAL;
     // Return true if state changed
     return (currentState != previousState);
   }
@@ -322,19 +338,27 @@ public:
         break;
     }
 
-    // 3. Servo Window Control
-    if (currentState == STATE_NORMAL) {
-      setWindow(SERVO_WINDOW_CLOSED);
-    } else if (currentState == STATE_DANGER || currentState == STATE_RECOVERY) {
-      setWindow(SERVO_WINDOW_OPEN);
-    }
+    // Valve latch is independent of state/reset and never opens automatically.
+    setValve(valveLatched ? SERVO_VALVE_CLOSED : SERVO_VALVE_OPEN);
+    fanActive = airPoor || currentState != STATE_NORMAL;
+    digitalWrite(PIN_FAN, fanActive ? HIGH : LOW);
   }
 
-  void setWindow(int angle) {
-    if (currentWindowAngle != angle) {
-      currentWindowAngle = angle;
+  void updateAir(int adc) {
+    airRaw = adc;
+    if (adc >= AIR_WARN_ON) airPoor = true;
+    else if (adc < AIR_WARN_OFF) airPoor = false;
+  }
+  int getAirRaw() const { return airRaw; }
+  bool isAirPoor() const { return airPoor; }
+  bool isFanActive() const { return fanActive; }
+  bool isValveLatched() const { return valveLatched; }
+
+  void setValve(int angle) {
+    if (currentValveAngle != angle) {
+      currentValveAngle = angle;
 #if USE_EXTERNAL_SERVO_LIB
-      windowServo.write(angle);
+      valveServo.write(angle);
 #else
       int pulseUs = map(angle, 0, 180, 500, 2400);
       int duty = (pulseUs * 4095) / 20000;
@@ -358,9 +382,9 @@ public:
   bool attemptReset(int filteredADC) {
     // Can ONLY reset if currently in RECOVERY or FAULT and gas is below SAFE threshold
     if ((currentState == STATE_RECOVERY || currentState == STATE_FAULT) && 
-        filteredADC < SAFE_RESET_THRESHOLD) {
+        filteredADC > FAULT_ADC_MIN && filteredADC < SAFE_RESET_THRESHOLD && latestGasRaw > FAULT_ADC_MIN && latestGasRaw < SAFE_RESET_THRESHOLD && !airPoor) {
       currentState = STATE_NORMAL;
-      setWindow(SERVO_WINDOW_CLOSED);
+      // Reset acknowledges incident; gas valve stays latched closed.
       return true;
     }
     // Rejected: gas is still hazardous or state is DANGER
@@ -371,7 +395,7 @@ public:
   SystemState getState() const { return currentState; }
   SystemState getPreviousState() const { return previousState; }
   bool isBuzzerActive() const { return buzzerActive; }
-  const char* getWindowStatus() const { return (currentWindowAngle == SERVO_WINDOW_OPEN) ? "OPEN" : "CLOSED"; }
+  const char* getValveStatus() const { return (currentValveAngle == SERVO_VALVE_OPEN) ? "OPEN" : "CLOSED"; }
   const char* getLedColor() const {
     switch (currentState) {
       case STATE_NORMAL:   return "GREEN";

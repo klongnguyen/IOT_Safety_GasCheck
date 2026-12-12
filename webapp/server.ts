@@ -44,6 +44,7 @@ async function startServer() {
   app.post('/api/demo/scenario', (req, res) => {
     const scenario = req.body?.scenario as DemoPresetScenario;
     const validScenarios: DemoPresetScenario[] = [
+      'AIR_POOR',
       'NORMAL',
       'WARNING',
       'DANGER',

@@ -33,6 +33,10 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
 
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="sm:col-span-2 rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+        MQ135 (biến trở mô phỏng): {telemetry?.air_raw ?? '--'} ADC · Không khí: {telemetry?.air_quality ?? 'UNKNOWN'} · Quạt mô phỏng: {isOffline ? 'UNKNOWN' : telemetry?.fan === undefined ? 'UNKNOWN' : telemetry.fan ? 'BẬT' : 'TẮT'}
+        <p className="text-xs text-slate-500">ADC chưa hiệu chuẩn, không phải ppm hay AQI. Van đóng không bảo đảm hết rò rỉ tại thân bình hoặc chính van.</p>
+      </div>
       {/* 1. LED Status Card */}
       <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between">
@@ -204,7 +208,7 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
             </div>
             <div className="min-w-0">
               <h4 className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                Cửa sổ Mô phỏng (Servo)
+                Van gas Mô phỏng (Servo)
               </h4>
               <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                 Mở tự động để thoát khí khi DANGER
@@ -231,57 +235,11 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
           <svg
             viewBox="0 0 88 64"
             className="h-14 w-20 shrink-0"
-            aria-label={`Minh họa cửa sổ đang ${windowState === 'OPEN' ? 'mở' : 'đóng'}`}
+            aria-label={`Minh họa van gas đang ${windowState === 'OPEN' ? 'mở' : 'đóng'}`}
           >
-            {/* Outer Window Frame */}
-            <rect
-              x="8"
-              y="6"
-              width="64"
-              height="52"
-              rx="4"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
-              className="text-slate-400 dark:text-slate-500"
-            />
-            {/* Center Mullion */}
-            <line
-              x1="40"
-              y1="6"
-              x2="40"
-              y2="58"
-              stroke="currentColor"
-              strokeWidth="2"
-              className="text-slate-300 dark:text-slate-600"
-            />
-            {/* Window Casement Leaf */}
-            {windowState === 'OPEN' ? (
-              <>
-                <polygon
-                  points="40,8 78,18 78,48 40,56"
-                  className="fill-cyan-500/25 stroke-cyan-600 dark:stroke-cyan-400"
-                  strokeWidth="2.5"
-                />
-                {/* Airflow arrows */}
-                <path
-                  d="M 16 24 Q 28 20 36 24 M 16 38 Q 28 34 36 38"
-                  fill="none"
-                  stroke="#0891b2"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                />
-              </>
-            ) : (
-              <rect
-                x="42"
-                y="9"
-                width="27"
-                height="46"
-                className="fill-slate-200/70 stroke-slate-500 dark:fill-slate-700/60 dark:stroke-slate-400"
-                strokeWidth="2"
-              />
-            )}
+            <path d="M8 32 H80" stroke="#d99b29" strokeWidth="12" />
+            <circle cx="44" cy="32" r="12" fill="#d99b29" />
+            <path d={windowState === 'OPEN' ? 'M24 32 H64' : 'M44 12 V52'} stroke="#dc2626" strokeWidth="7" strokeLinecap="round" />
           </svg>
 
           <div className="flex-1 space-y-1 text-xs">
@@ -294,14 +252,14 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
             <div className="flex items-center justify-between">
               <span className="text-slate-500 dark:text-slate-400">Cơ cấu chấp hành:</span>
               <span className="font-medium text-slate-800 dark:text-slate-200">
-                Cửa sổ thông gió
+                Van gas LPG mô phỏng
               </span>
             </div>
           </div>
         </div>
 
         <div className="border-t border-slate-100 pt-2 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-          Servo chỉ mô phỏng mở cửa sổ thông thoáng, không điều khiển van gas.
+          Servo mô phỏng van gas: 90° mở / 0° đóng. Sau sự cố, van giữ đóng kể cả khi reset cảnh báo.
         </div>
       </div>
 

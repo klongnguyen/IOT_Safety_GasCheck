@@ -1,3 +1,5 @@
+> Cập nhật 12/12/2026: `window` nay là alias trạng thái van gas, không còn cửa sổ. Dùng firmware mới, thêm `valve`, `air_raw`, `air_quality`, `fan`, `valve_latched`. Xem docs/MQTT_Topic_Map.md.
+
 # 📱 HƯỚNG DẪN SỬ DỤNG MQTTX ĐỂ KIỂM THỬ TẦNG NETWORK (TUẦN 4)
 
 > Tài liệu này hướng dẫn chi tiết từng bước bằng tay để bạn sử dụng phần mềm **MQTTX** (hoặc MQTTX Web) nhằm chứng minh luồng **Uplink (Device → MQTT)** và **Downlink (MQTT → Device)** cho Milestone M2 của đề tài.
@@ -130,7 +132,7 @@ Bạn có thể dùng 1 trong 2 cách:
      "device_id": "n19-gascheck-01",
      "command": "REQUEST_RESET",
      "result": "ACCEPTED",
-     "message": "An toan, da reset he thong va dong cua so.",
+     "message": "An toan, da reset canh bao; van gas van giu dong.",
      "state": "NORMAL"
    }
    ```

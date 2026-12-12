@@ -121,7 +121,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
               </span>
             </div>
             <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
-              Người trực xác nhận đã nhìn thấy cảnh báo. <strong>Không tự động tắt Buzzer</strong> hoặc đóng cửa sổ khi khí gas còn nguy hiểm.
+              Người trực xác nhận đã nhìn thấy cảnh báo. <strong>Không tự động tắt Buzzer</strong> hoặc đóng van gas khi khí gas còn nguy hiểm.
             </p>
           </div>
 
@@ -387,7 +387,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
                 <div className="mt-3 flex items-start gap-2 rounded-lg border border-slate-200 p-2.5 text-[11px] text-slate-500 dark:border-slate-800">
                   <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                   <span>
-                    Xác nhận (ACK) không tắt Buzzer hay đóng cửa sổ trên ESP32. Còi báo động chỉ tắt khi nồng độ khí thực tế hạ xuống mức an toàn.
+                    Xác nhận (ACK) không tắt Buzzer hay mở lại van gas trên ESP32. Còi báo động chỉ tắt khi nồng độ khí thực tế hạ xuống mức an toàn.
                   </span>
                 </div>
               </div>

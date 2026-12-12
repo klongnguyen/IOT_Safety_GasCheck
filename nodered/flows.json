@@ -97,7 +97,8 @@
     "wires": [
       [
         "node_fn_telemetry_processor",
-        "node_fn_automation_escalation"
+        "node_fn_automation_escalation",
+        "node_fn_air_alert"
       ]
     ]
   },
@@ -106,7 +107,7 @@
     "type": "function",
     "z": "tab_gascheck",
     "name": "Middleware Data Processor & Context Storage",
-    "func": "// Luu tru context vao flow memory\nvar data = msg.payload;\n// Phong truong hop payload van la chuoi JSON (MQTT auto-detect + JSON node)\nif (typeof data === 'string') { try { data = JSON.parse(data); msg.payload = data; } catch (e) {} }\n// Kiem tra schema toi thieu: thieu truong hoac ADC ngoai 0-4095 -> bo goi tin, ghi canh bao\nvar STATES = ['NORMAL', 'WARNING', 'DANGER', 'RECOVERY', 'FAULT'];\nif (!data || typeof data !== 'object' ||\n    typeof data.gas_filtered !== 'number' || data.gas_filtered < 0 || data.gas_filtered > 4095 ||\n    STATES.indexOf(data.state) === -1) {\n    node.warn('INVALID_TELEMETRY: goi tin sai dinh dang, bo qua: ' + JSON.stringify(data));\n    node.status({ fill: 'red', shape: 'ring', text: 'telemetry khong hop le' });\n    return null;\n}\nnode.status({ fill: 'green', shape: 'dot', text: data.state + ' · ' + data.gas_filtered });\n\nflow.set('currentGas', data.gas_filtered || data.gas_raw || 0);\nflow.set('currentState', data.state || 'UNKNOWN');\nflow.set('lastTelemetryTime', Date.now());\nflow.set('windowStatus', data.window || 'UNKNOWN');\nflow.set('buzzerStatus', data.buzzer ? 'ON' : 'OFF');\n\n// Tao cac message rieng cho Dashboard va Debug\nvar msgGas = { payload: data.gas_filtered, topic: 'gas' };\nvar msgState = { payload: 'Trang thai: ' + data.state, topic: 'state' };\nvar msgWindow = { payload: 'Cua so: ' + data.window, topic: 'window' };\nvar msgBuzzer = { payload: 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };\n\nreturn [msg, msgGas, msgState, msgWindow, msgBuzzer];",
+    "func": "// Luu tru context vao flow memory\nvar data = msg.payload;\n// Phong truong hop payload van la chuoi JSON (MQTT auto-detect + JSON node)\nif (typeof data === 'string') { try { data = JSON.parse(data); msg.payload = data; } catch (e) {} }\n// Kiem tra schema toi thieu: thieu truong hoac ADC ngoai 0-4095 -> bo goi tin, ghi canh bao\nvar STATES = ['NORMAL', 'WARNING', 'DANGER', 'RECOVERY', 'FAULT'];\nif (!data || typeof data !== 'object' ||\n    typeof data.gas_filtered !== 'number' || data.gas_filtered < 0 || data.gas_filtered > 4095 ||\n    STATES.indexOf(data.state) === -1) {\n    node.warn('INVALID_TELEMETRY: goi tin sai dinh dang, bo qua: ' + JSON.stringify(data));\n    node.status({ fill: 'red', shape: 'ring', text: 'telemetry khong hop le' });\n    return null;\n}\nnode.status({ fill: 'green', shape: 'dot', text: data.state + ' · ' + data.gas_filtered });\n\nflow.set('currentGas', data.gas_filtered || data.gas_raw || 0);\nflow.set('currentState', data.state || 'UNKNOWN');\nflow.set('currentAir', data.air_raw);\nflow.set('currentRawGas', data.gas_raw);\nflow.set('lastTelemetryTime', Date.now());\nflow.set('windowStatus', data.window || 'UNKNOWN');\nflow.set('buzzerStatus', data.buzzer ? 'ON' : 'OFF');\n\n// Tao cac message rieng cho Dashboard va Debug\nvar msgGas = { payload: data.gas_filtered, topic: 'gas' };\nvar msgState = { payload: 'Trang thai: ' + data.state, topic: 'state' };\nvar msgWindow = { payload: 'Van gas: ' + (data.valve || data.window) + ' | Quat: ' + data.fan + ' | MQ135: ' + data.air_raw + ' ADC (' + data.air_quality + ')' , topic: 'window' };\nvar msgBuzzer = { payload: 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };\n\nreturn [msg, msgGas, msgState, msgWindow, msgBuzzer];",
     "outputs": 5,
     "noerr": 0,
     "initialize": "",
@@ -220,7 +221,7 @@
     "type": "function",
     "z": "tab_gascheck",
     "name": "Automation Rule 1: High Gas Sustained Alarm",
-    "func": "// Automation Rule: Kiem tra ro ri gas keo dai\nvar data = msg.payload;\nif (!data || typeof data !== 'object') return null;\n\nvar dangerCounter = flow.get('dangerCounter') || 0;\n\nif (data.state === 'DANGER' || (data.gas_filtered && data.gas_filtered >= 2500)) {\n    dangerCounter++;\n    flow.set('dangerCounter', dangerCounter);\n    \n    // Neu muc DANGER duy tri tu 3 chu ky telemetry lien tiep (~6 giay tro len)\n    if (dangerCounter === 3) {\n        var alertMsg = {\n            payload: {\n                rule: 'SUSTAINED_DANGER_ESCALATION',\n                severity: 'CRITICAL',\n                message: 'CANH BAO KHAN CAP CAP DO 2: Gas duy tri muc nguy hiem vuot nguong 6 giay! De nghi so tan ngay!',\n                gas_level: data.gas_filtered,\n                time: new Date().toISOString()\n            }\n        };\n        return alertMsg;\n    }\n} else {\n    // Reset bo dem khi gas giam xuong\n    flow.set('dangerCounter', 0);\n}\nreturn null;",
+    "func": "// Automation Rule: Kiem tra ro ri gas keo dai\nvar data = msg.payload;\nif (!data || typeof data !== 'object') return null;\n\nvar dangerCounter = flow.get('dangerCounter') || 0;\n\nif (data.state === 'DANGER' || (data.gas_filtered && data.gas_filtered >= 2500)) {\n    dangerCounter++;\n    flow.set('dangerCounter', dangerCounter);\n    \n    // Neu muc DANGER duy tri tu 3 chu ky telemetry lien tiep (~6 giay tro len)\n    if (dangerCounter >= 3 && (dangerCounter - 3) % 30 === 0) {\n        var alertMsg = {\n            payload: {\n                rule: 'SUSTAINED_DANGER_ESCALATION',\n                severity: 'CRITICAL',\n                message: 'CANH BAO KHAN CAP CAP DO 2: Gas van nguy hiem sau khi dong van. Dong van khong bao dam ngan ro ri tai than binh/chinh van. Tiep tuc canh bao!',\n                gas_level: data.gas_filtered,\n                time: new Date().toISOString()\n            }\n        };\n        return alertMsg;\n    }\n} else {\n    // Reset bo dem khi gas giam xuong\n    flow.set('dangerCounter', 0);\n}\nreturn null;",
     "outputs": 1,
     "noerr": 0,
     "x": 590,
@@ -275,7 +276,7 @@
     "type": "function",
     "z": "tab_gascheck",
     "name": "Automation Rule 2: Middleware Safety Interlock Check",
-    "func": "// Kiem tra an toan tai Middleware truoc khi cho phep phat lenh xuong ESP32\nvar currentGas = flow.get('currentGas') || 0;\nvar currentState = flow.get('currentState') || 'UNKNOWN';\n\n// Giong dieu kien attemptReset() tren ESP32: chi cho reset khi dang RECOVERY va gas da loc < 1300\nif (currentState !== 'RECOVERY' || currentGas >= 1300) {\n    node.warn('SAFETY INTERLOCK BLOCKED: Gas hien tai la ' + currentGas + ' (vuot nguong an toan 1300). Middleware tu choi gui lenh reset!');\n    \n    // Log su kien bi chan vao history\n    var logs = flow.get('eventLogs') || [];\n    logs.unshift({\n        time: new Date().toLocaleTimeString('vi-VN'),\n        event: 'MIDDLEWARE_BLOCKED_RESET',\n        detail: 'Tu choi reset vi Gas = ' + currentGas + ' (State: ' + currentState + ')'\n    });\n    flow.set('eventLogs', logs);\n    \n    return [null, { payload: 'CANH BAO: Nong do gas con cao (' + currentGas + '). Tu choi reset de bao ve an toan!' }];\n}\n\n// Neu an toan -> Dong y phat goi tin xuong ESP32\nvar cmdPayload = {\n    cmd: 'REQUEST_RESET'\n};\nreturn [{ payload: JSON.stringify(cmdPayload) }, null];",
+    "func": "// Kiem tra an toan tai Middleware truoc khi cho phep phat lenh xuong ESP32\nvar currentGas = flow.get('currentGas') || 0;\nvar currentState = flow.get('currentState') || 'UNKNOWN';\n\n// Giong dieu kien attemptReset() tren ESP32: chi cho reset khi dang RECOVERY va gas da loc < 1300\nif (currentState !== 'RECOVERY' || currentGas <= 25 || currentGas >= 1300 || flow.get('currentRawGas') >= 1300 || flow.get('currentAir') >= 2000) {\n    node.warn('SAFETY INTERLOCK BLOCKED: Gas hien tai la ' + currentGas + ' (vuot nguong an toan 1300). Middleware tu choi gui lenh reset!');\n    \n    // Log su kien bi chan vao history\n    var logs = flow.get('eventLogs') || [];\n    logs.unshift({\n        time: new Date().toLocaleTimeString('vi-VN'),\n        event: 'MIDDLEWARE_BLOCKED_RESET',\n        detail: 'Tu choi reset vi Gas = ' + currentGas + ' (State: ' + currentState + ')'\n    });\n    flow.set('eventLogs', logs);\n    \n    return [null, { payload: 'CANH BAO: Nong do gas con cao (' + currentGas + '). Tu choi reset de bao ve an toan!' }];\n}\n\n// Neu an toan -> Dong y phat goi tin xuong ESP32\nvar cmdPayload = {\n    cmd: 'REQUEST_RESET'\n};\nreturn [{ payload: JSON.stringify(cmdPayload) }, null];",
     "outputs": 2,
     "noerr": 0,
     "x": 450,
@@ -459,7 +460,7 @@
     "id": "ui_text_window",
     "type": "ui_text",
     "z": "tab_gascheck",
-    "name": "UI Window Text",
+    "name": "UI Valve / Fan / MQ135",
     "group": "ui_group_actuators",
     "order": 2,
     "width": "6",
@@ -510,7 +511,7 @@
     "type": "function",
     "z": "tab_gascheck",
     "name": "Rule 5a: DANGER/FAULT event -> Alert",
-    "func": "// Moi khi ESP32 bao chuyen sang DANGER hoac FAULT -> tao canh bao khan kem gia tri cam bien\nvar e = msg.payload;\nif (!e || e.event !== 'STATE_CHANGED') return null;\nif (e.to_state === 'DANGER') {\n    return { payload: { alert: 'GAS_DANGER', severity: 'CRITICAL',\n        message: 'Phat hien ro ri gas! Muc ADC da loc: ' + e.gas_filtered + ' (nguong 2500). Coi dang hu, cua so da mo.' } };\n}\nif (e.to_state === 'FAULT') {\n    return { payload: { alert: 'SENSOR_FAULT', severity: 'FAULT',\n        message: 'Loi cam bien MQ2 (ADC cham ray > 2 s). Kiem tra day noi.' } };\n}\nif (e.from_state === 'DANGER' && e.to_state === 'RECOVERY') {\n    return { payload: { alert: 'GAS_RECOVERY', severity: 'INFO',\n        message: 'Nong do gas da giam (' + e.gas_filtered + '). Cua so van mo, cho xac nhan an toan.' } };\n}\nreturn null;",
+    "func": "// Moi khi ESP32 bao chuyen sang DANGER hoac FAULT -> tao canh bao khan kem gia tri cam bien\nvar e = msg.payload;\nif (!e || e.event !== 'STATE_CHANGED') return null;\nif (e.to_state === 'WARNING' && e.air_quality === 'POOR') return { payload: { alert: 'AIR_POOR', severity: 'WARNING', message: 'Chat luong khong khi kem: MQ135 mo phong ' + e.air_raw + ' ADC. Quat da bat.' } };\nif (e.to_state === 'DANGER') {\n    return { payload: { alert: 'GAS_DANGER', severity: 'CRITICAL',\n        message: 'Phat hien ro ri gas! Muc ADC da loc: ' + e.gas_filtered + ' (nguong 2500). Coi dang hu, van gas da dong, quat mo phong da bat.' } };\n}\nif (e.to_state === 'FAULT') {\n    return { payload: { alert: 'SENSOR_FAULT', severity: 'FAULT',\n        message: 'Loi cam bien MQ2 (ADC cham ray > 2 s). Kiem tra day noi.' } };\n}\nif (e.from_state === 'DANGER' && e.to_state === 'RECOVERY') {\n    return { payload: { alert: 'GAS_RECOVERY', severity: 'INFO',\n        message: 'Nong do gas da giam (' + e.gas_filtered + '). Van gas van dong, cho reset canh bao.' } };\n}\nreturn null;",
     "outputs": 1,
     "noerr": 0,
     "x": 590,
@@ -526,7 +527,7 @@
     "type": "function",
     "z": "tab_gascheck",
     "name": "Rule 5: Alert Dispatcher (Dashboard + Telegram)",
-    "func": "// Gom canh bao tu Rule 1, Rule 4, Rule 5a; chong spam cung loai trong 60 s\nvar a = msg.payload || {};\nvar key = a.alert || a.rule || 'ALERT';\nvar last = flow.get('lastAlert_' + key) || 0;\nif (Date.now() - last < 60000) return [null, null];\nflow.set('lastAlert_' + key, Date.now());\n\nvar icon = a.severity === 'CRITICAL' ? '🚨' : (a.severity === 'FAULT' ? '⚠️' : 'ℹ️');\nvar text = icon + ' GasCheck N19 · ' + key + '\\n' + (a.message || '') +\n           '\\n' + new Date().toLocaleString('vi-VN');\n\nvar toast = { payload: text.replace(/\\n/g, '<br>'), topic: key };\n\n// Telegram: dat bien moi truong TELEGRAM_BOT_TOKEN va TELEGRAM_CHAT_ID truoc khi chay node-red\nvar token = env.get('TELEGRAM_BOT_TOKEN');\nvar chatId = env.get('TELEGRAM_CHAT_ID');\nvar tg = null;\nif (token && chatId) {\n    tg = {\n        url: 'https://api.telegram.org/bot' + token + '/sendMessage',\n        method: 'POST',\n        headers: { 'Content-Type': 'application/json' },\n        payload: { chat_id: chatId, text: text }\n    };\n} else {\n    node.status({ fill: 'yellow', shape: 'ring', text: 'chua cau hinh Telegram' });\n}\nreturn [toast, tg];",
+    "func": "// Gom canh bao tu Rule 1, Rule 4, Rule 5a; chong spam cung loai trong 60 s\nvar a = msg.payload || {};\nvar key = a.alert || a.rule || 'ALERT';\nvar last = flow.get('lastAlert_' + key) || 0;\nif (last && Date.now() - last < 60000) return [null, null];\nflow.set('lastAlert_' + key, Date.now());\n\nvar icon = a.severity === 'CRITICAL' ? '🚨' : (a.severity === 'FAULT' ? '⚠️' : 'ℹ️');\nvar text = icon + ' GasCheck N19 · ' + key + '\\n' + (a.message || '') +\n           '\\n' + new Date().toLocaleString('vi-VN');\n\nvar toast = { payload: text.replace(/\\n/g, '<br>'), topic: key };\n\n// Telegram: dat bien moi truong TELEGRAM_BOT_TOKEN va TELEGRAM_CHAT_ID truoc khi chay node-red\nvar token = env.get('TELEGRAM_BOT_TOKEN');\nvar chatId = env.get('TELEGRAM_CHAT_ID');\nvar tg = null;\nif (token && chatId) {\n    tg = {\n        url: 'https://api.telegram.org/bot' + token + '/sendMessage',\n        method: 'POST',\n        headers: { 'Content-Type': 'application/json' },\n        payload: { chat_id: chatId, text: text }\n    };\n} else {\n    node.status({ fill: 'yellow', shape: 'ring', text: 'chua cau hinh Telegram' });\n}\nreturn [toast, tg];",
     "outputs": 2,
     "noerr": 0,
     "x": 900,
@@ -594,5 +595,21 @@
     "x": 1390,
     "y": 500,
     "wires": []
+  },
+  {
+    "id": "node_fn_air_alert",
+    "type": "function",
+    "z": "tab_gascheck",
+    "name": "MQ135 poor-air edge alert",
+    "outputs": 1,
+    "noerr": 0,
+    "x": 590,
+    "y": 210,
+    "wires": [
+      [
+        "node_fn_alert_dispatcher"
+      ]
+    ],
+    "func": "var d = msg.payload || {};\nif (typeof d.air_raw !== 'number' || d.air_raw < 0 || d.air_raw > 4095) return null;\nvar poor = d.air_quality === 'POOR' || d.air_raw >= 2000;\nvar before = flow.get('airPoorActive') || false;\nflow.set('airPoorActive', poor);\nif (poor && !before) return {payload: {alert:'AIR_POOR', severity:'WARNING', message:'Chat luong khong khi kem: MQ135 mo phong ' + d.air_raw + ' ADC. Quat mo phong da bat.'}};\nreturn null;"
   }
-]
+]

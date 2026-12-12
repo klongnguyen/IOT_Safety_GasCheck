@@ -32,6 +32,7 @@ const SCENARIO_PRESETS: Array<{
   subLabel: string;
   tone: 'emerald' | 'amber' | 'red' | 'rose' | 'slate';
 }> = [
+  { id: 'AIR_POOR', label: 'MQ135', subLabel: 'Không khí kém (2600 ADC)', tone: 'amber' },
   { id: 'NORMAL', label: 'NORMAL', subLabel: 'Bình thường (~680 ADC)', tone: 'emerald' },
   { id: 'WARNING', label: 'WARNING', subLabel: 'Cảnh báo sớm (~1860 ADC)', tone: 'amber' },
   { id: 'DANGER', label: 'DANGER', subLabel: 'Nguy hiểm (~2880 ADC)', tone: 'red' },

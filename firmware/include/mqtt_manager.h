@@ -30,6 +30,8 @@ public:
     WiFi.mode(WIFI_STA);
     WiFi.begin(DEFAULT_WIFI_SSID, DEFAULT_WIFI_PASS);
 
+    client.setBufferSize(768);
+    client.setSocketTimeout(1);
     client.setServer(MQTT_BROKER_HOST, MQTT_BROKER_PORT);
     // Callback must be bound via static or lambda wrapper in main
   }
@@ -100,15 +102,23 @@ public:
       doc["device_id"] = DEVICE_ID;
       doc["gas_raw"] = rawADC;
       doc["gas_filtered"] = filteredADC;
+      stateMgr.lock();
       doc["state"] = stateToString(stateMgr.getState());
       doc["led"] = stateMgr.getLedColor();
       doc["buzzer"] = stateMgr.isBuzzerActive();
-      doc["window"] = stateMgr.getWindowStatus();
+      doc["window"] = stateMgr.getValveStatus(); // Legacy alias, now valve status
+      doc["valve"] = stateMgr.getValveStatus();
+      doc["servo_angle"] = stateMgr.isValveLatched() ? 0 : 90;
+      doc["valve_latched"] = stateMgr.isValveLatched();
+      doc["fan"] = stateMgr.isFanActive();
+      doc["air_raw"] = stateMgr.getAirRaw();
+      doc["air_quality"] = stateMgr.isAirPoor() ? "POOR" : "NORMAL";
       doc["sensor_fault"] = (stateMgr.getState() == STATE_FAULT);
+      stateMgr.unlock();
       doc["uptime_sec"] = currentMillis / 1000;
 
-      char buffer[256];
-      serializeJson(doc, buffer);
+      char buffer[640];
+      serializeJson(doc, buffer, sizeof(buffer));
       client.publish(TOPIC_TELEMETRY, buffer);
       
       // Also log locally to Serial
@@ -117,7 +127,7 @@ public:
   }
 
   // Publish state change event immediately
-  void publishEvent(const char* eventType, const char* fromState, const char* toState, int filteredADC) {
+  void publishEvent(const char* eventType, const char* fromState, const char* toState, int filteredADC, int airRaw, bool airPoor, bool fan, bool valveClosed, unsigned long eventTime) {
     if (!client.connected()) return;
 
     JsonDocument doc;
@@ -126,11 +136,15 @@ public:
     doc["from_state"] = fromState;
     doc["to_state"] = toState;
     doc["gas_filtered"] = filteredADC;
-    doc["timestamp_ms"] = millis();
+    doc["air_raw"] = airRaw;
+    doc["air_quality"] = airPoor ? "POOR" : "NORMAL";
+    doc["valve"] = (valveClosed ? "CLOSED" : "OPEN");
+    doc["fan"] = fan;
+    doc["timestamp_ms"] = eventTime;
 
-    char buffer[256];
-    serializeJson(doc, buffer);
-    client.publish(TOPIC_EVENT, buffer, true); // Retain alert event if needed
+    char buffer[640];
+    serializeJson(doc, buffer, sizeof(buffer));
+    client.publish(TOPIC_EVENT, buffer, false); // Do not replay old emergency transitions on subscribe
     Serial.printf("[MQTT-EVENT] Event -> %s\n", buffer);
   }
 
@@ -145,8 +159,8 @@ public:
     doc["rssi"] = WiFi.RSSI();
     doc["uptime_sec"] = millis() / 1000;
 
-    char buffer[256];
-    serializeJson(doc, buffer);
+    char buffer[640];
+    serializeJson(doc, buffer, sizeof(buffer));
     client.publish(TOPIC_STATUS, buffer, true);
   }
 
@@ -171,7 +185,9 @@ public:
     // 1. Command: REQUEST_RESET
     if (strcmp(cmd, "REQUEST_RESET") == 0) {
       Serial.println("[SAFETY-INTERLOCK] Dang kiem tra dieu kien an toan de RESET...");
+      stateMgr.lock();
       bool resetOk = stateMgr.attemptReset(currentGas);
+      stateMgr.unlock();
 
       JsonDocument resp;
       resp["device_id"] = DEVICE_ID;
@@ -179,7 +195,7 @@ public:
 
       if (resetOk) {
         resp["result"] = "ACCEPTED";
-        resp["message"] = "He thong an toan, da reset ve NORMAL va dong cua so.";
+        resp["message"] = "He thong an toan, da reset canh bao; van gas van giu dong.";
         resp["state"] = "NORMAL";
         Serial.println("[SAFETY-INTERLOCK] => DONG Y: Reset thanh cong!");
       } else {
@@ -198,7 +214,9 @@ public:
     // 2. Command: TEST_ALARM
     else if (strcmp(cmd, "TEST_ALARM") == 0) {
       Serial.println("[COMMAND] Kich hoat TEST ALARM trong 2 giay...");
+      stateMgr.lock();
       stateMgr.startTestAlarm(2000);
+      stateMgr.unlock();
 
       JsonDocument resp;
       resp["device_id"] = DEVICE_ID;

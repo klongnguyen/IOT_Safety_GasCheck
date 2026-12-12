@@ -119,6 +119,8 @@ node.status({ fill: 'green', shape: 'dot', text: data.state + ' · ' + data.gas_
 
 flow.set('currentGas', data.gas_filtered || data.gas_raw || 0);
 flow.set('currentState', data.state || 'UNKNOWN');
+flow.set('currentAir', data.air_raw);
+flow.set('currentRawGas', data.gas_raw);
 flow.set('lastTelemetryTime', Date.now());
 flow.set('windowStatus', data.window || 'UNKNOWN');
 flow.set('buzzerStatus', data.buzzer ? 'ON' : 'OFF');
@@ -126,7 +128,7 @@ flow.set('buzzerStatus', data.buzzer ? 'ON' : 'OFF');
 // Tao cac message rieng cho Dashboard va Debug
 var msgGas = { payload: data.gas_filtered, topic: 'gas' };
 var msgState = { payload: 'Trang thai: ' + data.state, topic: 'state' };
-var msgWindow = { payload: 'Cua so: ' + data.window, topic: 'window' };
+var msgWindow = { payload: 'Van gas: ' + (data.valve || data.window) + ' | Quat: ' + data.fan + ' | MQ135: ' + data.air_raw + ' ADC (' + data.air_quality + ')' , topic: 'window' };
 var msgBuzzer = { payload: 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };
 
 return [msg, msgGas, msgState, msgWindow, msgBuzzer];""",
@@ -272,12 +274,12 @@ if (data.state === 'DANGER' || (data.gas_filtered && data.gas_filtered >= 2500))
     flow.set('dangerCounter', dangerCounter);
     
     // Neu muc DANGER duy tri tu 3 chu ky telemetry lien tiep (~6 giay tro len)
-    if (dangerCounter === 3) {
+    if (dangerCounter >= 3 && (dangerCounter - 3) % 30 === 0) {
         var alertMsg = {
             payload: {
                 rule: 'SUSTAINED_DANGER_ESCALATION',
                 severity: 'CRITICAL',
-                message: 'CANH BAO KHAN CAP CAP DO 2: Gas duy tri muc nguy hiem vuot nguong 6 giay! De nghi so tan ngay!',
+                message: 'CANH BAO KHAN CAP CAP DO 2: Gas van nguy hiem sau khi dong van. Dong van khong bao dam ngan ro ri tai than binh/chinh van. Tiep tuc canh bao!',
                 gas_level: data.gas_filtered,
                 time: new Date().toISOString()
             }
@@ -341,7 +343,7 @@ var currentGas = flow.get('currentGas') || 0;
 var currentState = flow.get('currentState') || 'UNKNOWN';
 
 // Giong dieu kien attemptReset() tren ESP32: chi cho reset khi dang RECOVERY va gas da loc < 1300
-if (currentState !== 'RECOVERY' || currentGas >= 1300) {
+if (currentState !== 'RECOVERY' || currentGas <= 25 || currentGas >= 1300 || flow.get('currentRawGas') >= 1300 || flow.get('currentAir') >= 2000) {
     node.warn('SAFETY INTERLOCK BLOCKED: Gas hien tai la ' + currentGas + ' (vuot nguong an toan 1300). Middleware tu choi gui lenh reset!');
     
     // Log su kien bi chan vao history
@@ -549,7 +551,7 @@ return [{ payload: 'Thiet bi dang hoat dong binh thuong. Do tre: ' + Math.round(
         "id": "ui_text_window",
         "type": "ui_text",
         "z": "tab_gascheck",
-        "name": "UI Window Text",
+        "name": "UI Valve / Fan / MQ135",
         "group": "ui_group_actuators",
         "order": 2,
         "width": "6",
@@ -603,9 +605,10 @@ return [{ payload: 'Thiet bi dang hoat dong binh thuong. Do tre: ' + Math.round(
         "func": """// Moi khi ESP32 bao chuyen sang DANGER hoac FAULT -> tao canh bao khan kem gia tri cam bien
 var e = msg.payload;
 if (!e || e.event !== 'STATE_CHANGED') return null;
+if (e.to_state === 'WARNING' && e.air_quality === 'POOR') return { payload: { alert: 'AIR_POOR', severity: 'WARNING', message: 'Chat luong khong khi kem: MQ135 mo phong ' + e.air_raw + ' ADC. Quat da bat.' } };
 if (e.to_state === 'DANGER') {
     return { payload: { alert: 'GAS_DANGER', severity: 'CRITICAL',
-        message: 'Phat hien ro ri gas! Muc ADC da loc: ' + e.gas_filtered + ' (nguong 2500). Coi dang hu, cua so da mo.' } };
+        message: 'Phat hien ro ri gas! Muc ADC da loc: ' + e.gas_filtered + ' (nguong 2500). Coi dang hu, van gas da dong, quat mo phong da bat.' } };
 }
 if (e.to_state === 'FAULT') {
     return { payload: { alert: 'SENSOR_FAULT', severity: 'FAULT',
@@ -613,7 +616,7 @@ if (e.to_state === 'FAULT') {
 }
 if (e.from_state === 'DANGER' && e.to_state === 'RECOVERY') {
     return { payload: { alert: 'GAS_RECOVERY', severity: 'INFO',
-        message: 'Nong do gas da giam (' + e.gas_filtered + '). Cua so van mo, cho xac nhan an toan.' } };
+        message: 'Nong do gas da giam (' + e.gas_filtered + '). Van gas van dong, cho reset canh bao.' } };
 }
 return null;""",
         "outputs": 1,
@@ -631,7 +634,7 @@ return null;""",
 var a = msg.payload || {};
 var key = a.alert || a.rule || 'ALERT';
 var last = flow.get('lastAlert_' + key) || 0;
-if (Date.now() - last < 60000) return [null, null];
+if (last && Date.now() - last < 60000) return [null, null];
 flow.set('lastAlert_' + key, Date.now());
 
 var icon = a.severity === 'CRITICAL' ? '🚨' : (a.severity === 'FAULT' ? '⚠️' : 'ℹ️');
@@ -713,6 +716,23 @@ return [toast, tg];""",
         "wires": []
     }
 ]
+
+# Air-quality warning is independent of gas FSM transitions.
+flows.append({
+    "id": "node_fn_air_alert", "type": "function", "z": "tab_gascheck",
+    "name": "MQ135 poor-air edge alert", "outputs": 1, "noerr": 0,
+    "x": 590, "y": 210, "wires": [["node_fn_alert_dispatcher"]],
+    "func": """var d = msg.payload || {};
+if (typeof d.air_raw !== 'number' || d.air_raw < 0 || d.air_raw > 4095) return null;
+var poor = d.air_quality === 'POOR' || d.air_raw >= 2000;
+var before = flow.get('airPoorActive') || false;
+flow.set('airPoorActive', poor);
+if (poor && !before) return {payload: {alert:'AIR_POOR', severity:'WARNING', message:'Chat luong khong khi kem: MQ135 mo phong ' + d.air_raw + ' ADC. Quat mo phong da bat.'}};
+return null;"""
+})
+for item in flows:
+    if item.get('id') == 'node_json_telemetry':
+        item['wires'][0].append('node_fn_air_alert')
 
 with open("nodered/flows.json", "w", encoding="utf-8") as f:
     json.dump(flows, f, indent=2, ensure_ascii=False)

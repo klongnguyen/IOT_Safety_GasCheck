@@ -58,33 +58,33 @@ test('deriveHardwareStateFromAdc maps NORMAL, WARNING, DANGER, RECOVERY, and FAU
   assert.equal(normal.state, 'NORMAL');
   assert.equal(normal.led, 'GREEN');
   assert.equal(normal.buzzer, false);
-  assert.equal(normal.window, 'CLOSED');
+  assert.equal(normal.window, 'OPEN');
 
   const warning = deriveHardwareStateFromAdc(1860, false, 'NORMAL');
   assert.equal(warning.state, 'WARNING');
   assert.equal(warning.led, 'YELLOW');
   assert.equal(warning.buzzer, true);
-  assert.equal(warning.window, 'CLOSED');
+  assert.equal(warning.window, 'OPEN');
 
   const danger = deriveHardwareStateFromAdc(2850, false, 'WARNING');
   assert.equal(danger.state, 'DANGER');
   assert.equal(danger.led, 'RED');
   assert.equal(danger.buzzer, true);
-  assert.equal(danger.window, 'OPEN');
-  assert.equal(danger.servoAngle, 90);
+  assert.equal(danger.window, 'CLOSED');
+  assert.equal(danger.servoAngle, 0);
 
   // Coming down from DANGER to 1420 (within hysteresis band 1300-1500) -> RECOVERY
   const recovery = deriveHardwareStateFromAdc(1420, false, 'DANGER');
   assert.equal(recovery.state, 'RECOVERY');
   assert.equal(recovery.led, 'YELLOW');
-  assert.equal(recovery.window, 'OPEN');
+  assert.equal(recovery.window, 'CLOSED');
 
-  // Sensor fault overrides state to FAULT and opens window
+  // Sensor fault overrides state to FAULT and closes valve
   const fault = deriveHardwareStateFromAdc(500, true, 'NORMAL');
   assert.equal(fault.state, 'FAULT');
   assert.equal(fault.led, 'RED');
   assert.equal(fault.buzzer, true);
-  assert.equal(fault.window, 'OPEN');
+  assert.equal(fault.window, 'CLOSED');
 });
 
 test('resolveEffectiveSystemState never marks OFFLINE or STALE telemetry as NORMAL', () => {
@@ -244,4 +244,11 @@ test('validateSafetyCommand blocks unsafe overrides and rejects REQUEST_RESET du
     DEFAULT_THRESHOLDS
   );
   assert.equal(resetTooEarly.allowed, false);
+});
+
+test('new MQTT valve-only payload preserves air, fan and latch', () => {
+ const parsed = parseAndValidateTelemetry({device_id:'n19-gascheck-01',gas_raw:3000,gas_filtered:2800,state:'DANGER',led:'RED',buzzer:true,valve:'CLOSED',servo_angle:0,valve_latched:true,air_raw:2600,air_quality:'POOR',fan:true});
+ assert.equal(parsed.valid,true); assert.equal(parsed.data?.window,'CLOSED');
+ assert.equal(parsed.data?.air_raw,2600); assert.equal(parsed.data?.fan,true);
+ assert.equal(parsed.data?.valve_latched,true);
 });

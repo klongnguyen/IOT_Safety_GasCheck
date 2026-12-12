@@ -517,7 +517,7 @@ export default function App() {
                   /
                 </span>
                 <span className="hidden truncate text-xs text-slate-500 sm:inline dark:text-slate-400">
-                  ESP32 · MQ2 · LED · Buzzer · Window Servo
+                  ESP32 · MQ2 · MQ135 · Van gas · Quạt
                 </span>
               </div>
             </div>
@@ -668,7 +668,7 @@ export default function App() {
                         </h3>
                       </div>
                       <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        Đồng bộ thời gian thực với cảm biến MQ2, 3 LED, còi Buzzer và cơ cấu Servo mở cửa sổ SG90.
+                        Đồng bộ thời gian thực với cảm biến MQ2, 3 LED, còi Buzzer và cơ cấu Servo van gas SG90.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">

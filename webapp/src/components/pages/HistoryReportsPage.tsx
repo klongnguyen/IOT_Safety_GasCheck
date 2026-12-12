@@ -359,7 +359,7 @@ export const HistoryReportsPage: React.FC<HistoryReportsPageProps> = ({
                   <th className="px-4 py-2.5 text-right font-semibold">ADC Thô</th>
                   <th className="px-4 py-2.5 text-right font-semibold">ADC Lọc EMA</th>
                   <th className="px-4 py-2.5 font-semibold">Trạng thái</th>
-                  <th className="px-4 py-2.5 font-semibold">LED / Buzzer / Cửa sổ</th>
+                  <th className="px-4 py-2.5 font-semibold">LED / Buzzer / Van gas</th>
                   <th className="pl-4 py-2.5 font-semibold">Nguồn</th>
                 </tr>
               </thead>
@@ -385,7 +385,7 @@ export const HistoryReportsPage: React.FC<HistoryReportsPageProps> = ({
                         {pt.state}
                       </td>
                       <td className="px-4 py-2.5 text-slate-600 dark:text-slate-300">
-                        LED {pt.led} · Buzzer {pt.buzzer ? 'ON' : 'OFF'} · Cửa sổ {pt.window}
+                        LED {pt.led} · Buzzer {pt.buzzer ? 'ON' : 'OFF'} · Van gas {pt.window}
                       </td>
                       <td className="pl-4 py-2.5 font-mono text-slate-500">
                         {pt.is_simulation ? 'SIMULATION' : 'LIVE'}

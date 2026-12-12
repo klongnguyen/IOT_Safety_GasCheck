@@ -65,7 +65,7 @@ const COMPONENT_CHIPS: Array<{
 }> = [
   { id: 'gas_cylinder', label: 'Bình Gas', icon: Flame },
   { id: 'mq2_sensor', label: 'Cảm biến MQ2', icon: Gauge },
-  { id: 'window_servo', label: 'Cửa sổ Servo', icon: Wind },
+  { id: 'window_servo', label: 'Van gas Servo', icon: Wind },
   { id: 'esp32_board', label: 'ESP32 DevKit', icon: Cpu },
   { id: 'led_triad', label: '3 Đèn LED', icon: Lightbulb },
   { id: 'buzzer', label: 'Còi Buzzer', icon: Volume2 },
@@ -132,7 +132,7 @@ export const DigitalTwin3DPage: React.FC<DigitalTwin3DPageProps> = ({
             Mô hình Sa bàn 3D Tương tác GasCheck V2
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Tương tác trực tiếp trên mô hình 3D (Bình gas, Cảm biến MQ2, Cửa sổ Servo SG90, ESP32, 3 LED, Buzzer) — mọi thay đổi đồng bộ 2 chiều với Telemetry, Biểu đồ và Cảnh báo.
+            Tương tác trực tiếp trên mô hình 3D (Bình gas, Cảm biến MQ2, Van gas Servo SG90, ESP32, 3 LED, Buzzer) — mọi thay đổi đồng bộ 2 chiều với Telemetry, Biểu đồ và Cảnh báo.
           </p>
         </div>
 

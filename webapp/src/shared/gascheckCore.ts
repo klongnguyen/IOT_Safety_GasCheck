@@ -36,6 +36,11 @@ export const MQTT_TOPICS = {
 
 export interface TelemetryPayload {
   device_id: string;
+  air_raw?: number;
+  air_quality?: "NORMAL" | "POOR";
+  fan?: boolean;
+  valve?: WindowServoState;
+  valve_latched?: boolean;
   gas_raw: number;
   gas_filtered: number;
   state: GasSystemState;
@@ -129,76 +134,22 @@ export function computeFilteredAdc(rawAdc: number, previousFiltered: number | nu
  * Maps raw ADC and previous state to GasCheck V2 deterministic hardware state
  */
 export function deriveHardwareStateFromAdc(
-  gasRaw: number,
-  sensorFault: boolean,
-  previousState: GasSystemState,
-  thresholds: ThresholdConfig = DEFAULT_THRESHOLDS
-): {
-  state: GasSystemState;
-  led: LedColor;
-  buzzer: boolean;
-  window: WindowServoState;
-  servoAngle: number;
-} {
-  if (sensorFault || gasRaw < 0 || gasRaw > 4095 || Number.isNaN(gasRaw)) {
-    return {
-      state: 'FAULT',
-      led: 'RED',
-      buzzer: true,
-      window: 'OPEN',
-      servoAngle: 90,
-    };
-  }
-
-  if (gasRaw >= thresholds.danger) {
-    return {
-      state: 'DANGER',
-      led: 'RED',
-      buzzer: true,
-      window: 'OPEN',
-      servoAngle: 90,
-    };
-  }
-
-  // If transitioning down from DANGER, enter RECOVERY until safely below warning - hysteresis
-  if (previousState === 'DANGER' || previousState === 'RECOVERY') {
-    if (gasRaw >= thresholds.warning) {
-      return {
-        state: 'RECOVERY',
-        led: 'YELLOW',
-        buzzer: false,
-        window: 'OPEN',
-        servoAngle: 90,
-      };
-    }
-    if (gasRaw >= thresholds.warning - thresholds.hysteresis) {
-      return {
-        state: 'RECOVERY',
-        led: 'YELLOW',
-        buzzer: false,
-        window: 'OPEN',
-        servoAngle: 90,
-      };
-    }
-  }
-
-  if (gasRaw >= thresholds.warning) {
-    return {
-      state: 'WARNING',
-      led: 'YELLOW',
-      buzzer: true,
-      window: 'CLOSED',
-      servoAngle: 0,
-    };
-  }
-
-  return {
-    state: 'NORMAL',
-    led: 'GREEN',
-    buzzer: false,
-    window: 'CLOSED',
-    servoAngle: 0,
-  };
+  gasRaw: number, sensorFault: boolean, previousState: GasSystemState,
+  thresholds: ThresholdConfig = DEFAULT_THRESHOLDS, airRaw = 680, valveLatched = false, filteredGas = gasRaw, airWasPoor = false
+): { state: GasSystemState; led: LedColor; buzzer: boolean; window: WindowServoState;
+     servoAngle: number; fan: boolean; valveLatched: boolean; airPoor: boolean } {
+  const fault = sensorFault || !Number.isFinite(gasRaw) || gasRaw < 0 || gasRaw > 4095;
+  const gas = Math.max(gasRaw, filteredGas);
+  const airPoor = airRaw >= 2000 || (airWasPoor && airRaw >= 1800);
+  const danger = gas >= thresholds.danger || (previousState === 'DANGER' && gas >= thresholds.danger - 300);
+  const latched = valveLatched || danger || fault || previousState === 'DANGER' || previousState === 'RECOVERY' || previousState === 'FAULT';
+  const recovery = previousState === 'DANGER' || previousState === 'RECOVERY' || previousState === 'FAULT';
+  const warning = gas >= thresholds.warning || airPoor ||
+    (previousState === 'WARNING' && gas >= thresholds.warning - thresholds.hysteresis);
+  const state: GasSystemState = fault ? 'FAULT' : danger ? 'DANGER' : recovery ? 'RECOVERY' : warning ? 'WARNING' : 'NORMAL';
+  return { state, led: fault || danger ? 'RED' : state === 'NORMAL' ? 'GREEN' : 'YELLOW',
+    buzzer: state !== 'NORMAL', window: latched ? 'CLOSED' : 'OPEN', servoAngle: latched ? 0 : 90,
+    fan: state !== 'NORMAL' || airPoor, valveLatched: latched, airPoor };
 }
 
 /**
@@ -264,11 +215,11 @@ export function resolveEffectiveSystemState(params: {
     },
     DANGER: {
       label: 'NGUY HIỂM – RÒ RỈ KHÍ GAS (DANGER)',
-      desc: 'Phát hiện tín hiệu khí gas vượt ngưỡng nguy hiểm! Còi hú liên tục, LED đỏ sáng, Servo đã mở cửa sổ.',
+      desc: 'Phát hiện tín hiệu khí gas vượt ngưỡng nguy hiểm! Còi hú liên tục, LED đỏ sáng, van gas đã đóng; quạt mô phỏng bật.',
     },
     RECOVERY: {
       label: 'ĐANG CHỜ PHỤC HỒI (RECOVERY)',
-      desc: 'Tín hiệu MQ2 đã giảm sau sự cố nguy hiểm. Cửa sổ vẫn mở thông thoáng, chờ xác nhận an toàn.',
+      desc: 'Tín hiệu MQ2 đã giảm sau sự cố nguy hiểm. Van gas vẫn đóng, chờ xác nhận an toàn.',
     },
     FAULT: {
       label: 'LỖI CẢM BIẾN / HỆ THỐNG (FAULT)',
@@ -282,7 +233,7 @@ export function resolveEffectiveSystemState(params: {
     isStale: false,
     ageMs,
     statusLabelVi: info.label,
-    descriptionVi: info.desc,
+    descriptionVi: params.telemetry.air_quality === 'POOR' && params.telemetry.state === 'WARNING' ? `Chất lượng không khí kém: MQ135 mô phỏng ${params.telemetry.air_raw} ADC. Quạt đã bật.` : info.desc,
   };
 }
 
@@ -361,13 +312,15 @@ export function parseAndValidateTelemetry(
   }
 
   const validWindows: WindowServoState[] = ['OPEN', 'CLOSED', 'UNKNOWN'];
-  const windowState = typeof obj.window === 'string' && validWindows.includes(obj.window as WindowServoState)
-    ? (obj.window as WindowServoState)
+  const windowState = typeof (obj.valve ?? obj.window) === 'string' && validWindows.includes((obj.valve ?? obj.window) as WindowServoState)
+    ? ((obj.valve ?? obj.window) as WindowServoState)
     : null;
   if (!windowState) {
     errors.push(`Trường window không hợp lệ. Phải thuộc: ${validWindows.join(', ')}.`);
   }
 
+  if (obj.air_raw !== undefined && (typeof obj.air_raw !== 'number' || !Number.isFinite(obj.air_raw) || obj.air_raw < 0 || obj.air_raw > 4095)) errors.push('air_raw must be ADC 0–4095');
+  if (obj.fan !== undefined && typeof obj.fan !== 'boolean') errors.push('fan must be boolean');
   const sensorFault = typeof obj.sensor_fault === 'boolean' ? obj.sensor_fault : false;
 
   if (errors.length > 0) {
@@ -407,6 +360,11 @@ export function parseAndValidateTelemetry(
     isStaleTimestamp,
     data: {
       device_id: deviceId,
+      air_raw: typeof obj.air_raw === 'number' ? obj.air_raw : undefined,
+      air_quality: typeof obj.air_raw === 'number' ? (obj.air_quality === 'POOR' || obj.air_raw >= 2000 ? 'POOR' : 'NORMAL') : undefined,
+      fan: typeof obj.fan === 'boolean' ? obj.fan : undefined,
+      valve: windowState!,
+      valve_latched: typeof obj.valve_latched === 'boolean' ? obj.valve_latched : undefined,
       gas_raw: gasRaw,
       gas_filtered: gasFiltered,
       state: state!,
@@ -474,12 +432,12 @@ export function processTelemetryForAlerts(
     targetSeverity = 'CRITICAL';
     eventCode = 'GAS_DANGER';
     title = 'NGUY HIỂM: Phát hiện dấu hiệu rò rỉ khí gas!';
-    message = `Giá trị MQ2 đạt mức nguy hiểm (${telemetry.gas_raw} ADC). Còi báo động Buzzer đã bật, LED đỏ sáng và cửa sổ Servo đã tự động mở.`;
+    message = `Giá trị MQ2 đạt mức nguy hiểm (${telemetry.gas_raw} ADC). Còi báo động Buzzer đã bật, LED đỏ sáng, van gas Servo đã đóng và quạt mô phỏng đã bật. Nếu gas vẫn cao, tiếp tục cảnh báo: đóng van không bảo đảm ngăn rò tại thân bình hoặc chính van.`;
   } else if (telemetry.state === 'WARNING') {
     targetSeverity = 'WARNING';
-    eventCode = 'GAS_WARNING';
-    title = 'Cảnh báo sớm: Tín hiệu khí gas vượt ngưỡng WARNING';
-    message = `Giá trị MQ2 tăng lên ${telemetry.gas_raw} ADC (vượt ngưỡng cảnh báo). Hãy kiểm tra khu vực bếp và van bình gas.`;
+    eventCode = telemetry.air_quality === 'POOR' ? 'AIR_POOR' : 'GAS_WARNING';
+    title = telemetry.air_quality === 'POOR' ? 'Chất lượng không khí kém (MQ135 mô phỏng)' : 'Cảnh báo sớm: Tín hiệu gas tăng';
+    message = telemetry.air_quality === 'POOR' ? `MQ135 mô phỏng: ${telemetry.air_raw} ADC. Đã bật quạt thông gió.` : `Giá trị MQ2 tăng lên ${telemetry.gas_raw} ADC (vượt ngưỡng cảnh báo). Hãy kiểm tra khu vực bếp và van bình gas.`;
   }
 
   if (!targetSeverity) {
@@ -572,7 +530,7 @@ export function validateSafetyCommand(
       allowed: false,
       status: 'REJECTED',
       code: 'UNSAFE_OVERRIDE_FORBIDDEN',
-      reasonVi: 'Từ chối lệnh: Hệ thống bảo vệ phần cứng GasCheck V2 nghiêm cấm đóng cửa sổ hoặc tắt còi cưỡng bức từ giao diện web.',
+      reasonVi: 'Từ chối lệnh: Hệ thống bảo vệ phần cứng GasCheck V2 không hỗ trợ ghi đè cơ cấu hoặc tắt còi cưỡng bức từ giao diện web.',
     };
   }
 
@@ -593,6 +551,10 @@ export function validateSafetyCommand(
     if (
       currentTelemetry.state !== 'RECOVERY' ||
       currentTelemetry.sensor_fault ||
+      currentTelemetry.air_quality === 'POOR' ||
+      (currentTelemetry.air_raw ?? 0) >= 2000 ||
+      gasForReset <= 25 ||
+      currentTelemetry.gas_raw >= safeResetLimit ||
       gasForReset >= safeResetLimit
     ) {
       return {
@@ -607,7 +569,7 @@ export function validateSafetyCommand(
       allowed: true,
       status: 'ACK',
       code: 'RESET_ACCEPTED',
-      reasonVi: 'ESP32 đã xác nhận (ACK) lệnh REQUEST_RESET: Nồng độ khí đã an toàn, đóng cửa sổ Servo và đưa hệ thống về NORMAL.',
+      reasonVi: 'ESP32 đã xác nhận (ACK) lệnh REQUEST_RESET: Đã reset cảnh báo; van gas vẫn giữ đóng.',
     };
   }
 

@@ -320,7 +320,7 @@ export const GasMonitorPage: React.FC<GasMonitorPageProps> = ({
                         +{Math.max(0, delta)} ADC
                       </td>
                       <td className="pl-4 py-2.5 text-slate-600 dark:text-slate-300">
-                        LED {pt.led} · Buzzer {pt.buzzer ? 'ON' : 'OFF'} · Cửa sổ {pt.window}
+                        LED {pt.led} · Buzzer {pt.buzzer ? 'ON' : 'OFF'} · Van gas {pt.window}
                       </td>
                     </tr>
                   );

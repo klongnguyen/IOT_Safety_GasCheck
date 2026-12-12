@@ -21,6 +21,7 @@ import {
 import { StateLogEntry, StorageService } from './storageService.ts';
 
 export type DemoPresetScenario =
+  | 'AIR_POOR'
   | 'NORMAL'
   | 'WARNING'
   | 'DANGER'
@@ -59,6 +60,9 @@ export class GasCheckEngine {
   private storage: StorageService;
   private mode: DataSourceMode = 'DEMO';
   private demoScenario: DemoPresetScenario = 'NORMAL';
+  private demoAirPoor = false;
+  private demoAirAdc = 680;
+  private demoValveLatched = false;
   private demoTargetAdc = 685;
   private demoSensorFault = false;
   private demoEsp32Online = true;
@@ -110,8 +114,9 @@ export class GasCheckEngine {
       state: 'NORMAL',
       led: 'GREEN',
       buzzer: false,
-      window: 'CLOSED',
-      servo_angle: 0,
+      window: 'OPEN',
+      servo_angle: 90,
+      air_raw: 680, air_quality: 'NORMAL', fan: false, valve: 'OPEN', valve_latched: false,
       sensor_fault: false,
       rssi: -58,
       uptime_sec: this.uptimeCounter,
@@ -262,7 +267,7 @@ export class GasCheckEngine {
         : Math.max(80, Math.min(4095, this.demoTargetAdc + jitter));
 
       const filteredAdc = computeFilteredAdc(rawAdc, this.currentTelemetry?.gas_filtered ?? rawAdc);
-      const hw = deriveHardwareStateFromAdc(rawAdc, this.demoSensorFault, prevState, thresholds);
+      const hw = deriveHardwareStateFromAdc(rawAdc, this.demoSensorFault, prevState, thresholds, this.demoAirAdc, this.demoValveLatched, filteredAdc, this.demoAirPoor);
 
       const nextTelemetry: TelemetryPayload = {
         device_id: 'n19-gascheck-01',
@@ -272,6 +277,7 @@ export class GasCheckEngine {
         led: hw.led,
         buzzer: this.testAlarmActive ? true : hw.buzzer,
         window: hw.window,
+      valve: hw.window, valve_latched: hw.valveLatched, fan: hw.fan, air_raw: this.demoAirAdc, air_quality: hw.airPoor ? 'POOR' : 'NORMAL',
         servo_angle: hw.servoAngle,
         sensor_fault: this.demoSensorFault,
         rssi: -57 - Math.floor(Math.random() * 4),
@@ -281,6 +287,8 @@ export class GasCheckEngine {
         seq_id: this.seqCounter++,
       };
 
+      this.demoAirPoor = hw.airPoor;
+    this.demoValveLatched = hw.valveLatched;
       this.ingestValidTelemetry(nextTelemetry, prevState);
     }, 2000);
   }
@@ -291,10 +299,10 @@ export class GasCheckEngine {
 
     if (telemetry.state !== previousState) {
       const noteMap: Record<GasSystemState, string> = {
-        NORMAL: 'Tín hiệu MQ2 ổn định trong ngưỡng an toàn. Đóng cửa sổ Servo, bật LED xanh.',
+        NORMAL: 'Tín hiệu MQ2 ổn định trong ngưỡng an toàn. Đóng van gas Servo, bật LED xanh.',
         WARNING: `Tín hiệu MQ2 (${telemetry.gas_raw} ADC) vượt ngưỡng WARNING. Kích hoạt LED vàng và còi cảnh báo.`,
-        DANGER: `NGUY HIỂM! Giá trị MQ2 đạt ${telemetry.gas_raw} ADC. Bật LED đỏ, hú còi Buzzer liên tục, mở cửa sổ Servo 90°.`,
-        RECOVERY: `Tín hiệu giảm xuống ${telemetry.gas_raw} ADC sau báo động đỏ. Duy trì mở cửa sổ Servo để thoát khí.`,
+        DANGER: `NGUY HIỂM! Giá trị MQ2 đạt ${telemetry.gas_raw} ADC. Bật LED đỏ, hú còi Buzzer liên tục, đóng van gas Servo 0° và bật quạt.`,
+        RECOVERY: `Tín hiệu giảm xuống ${telemetry.gas_raw} ADC sau báo động đỏ. Giữ van gas đóng và quạt bật.`,
         FAULT: 'Phát hiện lỗi phần cứng cảm biến MQ2 (Sensor Fault). Kích hoạt chế độ bảo vệ an toàn.',
       };
 
@@ -347,19 +355,18 @@ export class GasCheckEngine {
 
     const prevState = this.currentTelemetry?.state ?? 'NORMAL';
 
+    this.demoAirAdc = scenario === 'AIR_POOR' ? 2600 : 680;
     switch (scenario) {
+      case 'AIR_POOR':
+        this.demoTargetAdc = 680;
+        break;
       case 'NORMAL':
         this.demoTargetAdc = 680;
-        // Force immediate clean transition to NORMAL
-        if (this.currentTelemetry) {
-          this.currentTelemetry.state = 'NORMAL';
-        }
+
         break;
       case 'WARNING':
         this.demoTargetAdc = Math.min(thresholds.danger - 180, thresholds.warning + 360); // ~1860
-        if (this.currentTelemetry) {
-          this.currentTelemetry.state = 'NORMAL';
-        }
+
         break;
       case 'DANGER':
         this.demoTargetAdc = Math.min(3900, thresholds.danger + 480); // ~2880
@@ -400,13 +407,13 @@ export class GasCheckEngine {
 
     // Trigger immediate evaluation if online and not stale
     if (this.demoEsp32Online && this.demoMqttConnected && !this.demoFreezeTimestamp) {
+      const filtered = computeFilteredAdc(this.demoTargetAdc, this.currentTelemetry?.gas_filtered ?? null);
       const hw = deriveHardwareStateFromAdc(
         this.demoTargetAdc,
         this.demoSensorFault,
-        scenario === 'NORMAL' ? 'NORMAL' : this.currentTelemetry?.state ?? prevState,
-        thresholds
+        this.currentTelemetry?.state ?? prevState,
+        thresholds, this.demoAirAdc, this.demoValveLatched, filtered, this.demoAirPoor
       );
-      const filtered = computeFilteredAdc(this.demoTargetAdc, this.currentTelemetry?.gas_filtered ?? null);
       const immediatePayload: TelemetryPayload = {
         device_id: 'n19-gascheck-01',
         gas_raw: this.demoTargetAdc,
@@ -415,6 +422,7 @@ export class GasCheckEngine {
         led: hw.led,
         buzzer: hw.buzzer,
         window: hw.window,
+      valve: hw.window, valve_latched: hw.valveLatched, fan: hw.fan, air_raw: this.demoAirAdc, air_quality: hw.airPoor ? 'POOR' : 'NORMAL',
         servo_angle: hw.servoAngle,
         sensor_fault: this.demoSensorFault,
         rssi: -58,
@@ -423,12 +431,19 @@ export class GasCheckEngine {
         is_simulation: true,
         seq_id: this.seqCounter++,
       };
-      this.ingestValidTelemetry(immediatePayload, prevState);
+      this.demoAirPoor = hw.airPoor;
+    this.demoValveLatched = hw.valveLatched;
+    this.ingestValidTelemetry(immediatePayload, prevState);
     } else {
       this.broadcastSnapshot();
     }
 
     return this.getSnapshot();
+  }
+
+  public setDemoAirAdc(adc: number): FullSystemSnapshot {
+    this.demoAirAdc = Math.max(0, Math.min(4095, Math.round(adc)));
+    return this.setDemoCustomAdc(this.demoTargetAdc);
   }
 
   public setDemoCustomAdc(adcValue: number): FullSystemSnapshot {
@@ -444,10 +459,10 @@ export class GasCheckEngine {
 
     const thresholds = this.storage.getThresholds();
     const prevState = this.currentTelemetry?.state ?? 'NORMAL';
-    const hw = deriveHardwareStateFromAdc(clamped, false, prevState, thresholds);
+    const filtered = computeFilteredAdc(clamped, this.currentTelemetry?.gas_filtered ?? null);
+    const hw = deriveHardwareStateFromAdc(clamped, false, prevState, thresholds, this.demoAirAdc, this.demoValveLatched, filtered, this.demoAirPoor);
     this.demoScenario = hw.state;
 
-    const filtered = computeFilteredAdc(clamped, this.currentTelemetry?.gas_filtered ?? null);
     const immediatePayload: TelemetryPayload = {
       device_id: 'n19-gascheck-01',
       gas_raw: clamped,
@@ -456,6 +471,7 @@ export class GasCheckEngine {
       led: hw.led,
       buzzer: hw.buzzer,
       window: hw.window,
+      valve: hw.window, valve_latched: hw.valveLatched, fan: hw.fan, air_raw: this.demoAirAdc, air_quality: hw.airPoor ? 'POOR' : 'NORMAL',
       servo_angle: hw.servoAngle,
       sensor_fault: false,
       rssi: -58,
@@ -465,6 +481,8 @@ export class GasCheckEngine {
       seq_id: this.seqCounter++,
     };
 
+    this.demoAirPoor = hw.airPoor;
+    this.demoValveLatched = hw.valveLatched;
     this.ingestValidTelemetry(immediatePayload, prevState);
     return this.getSnapshot();
   }
@@ -486,17 +504,17 @@ export class GasCheckEngine {
       },
       {
         scenario: 'DANGER',
-        label: 'Bước 3/5: BÁO ĐỘNG ĐỎ (DANGER – 2880 ADC, LED Đỏ, Buzzer hú, Mở cửa sổ Servo 90°)',
+        label: 'Bước 3/5: BÁO ĐỘNG ĐỎ (DANGER – 2880 ADC, LED Đỏ, Buzzer hú, Đóng van gas Servo 0° và bật quạt)',
         delayMs: 5500,
       },
       {
         scenario: 'RECOVERY',
-        label: 'Bước 4/5: Khí gas khuếch tán dần (RECOVERY – 1440 ADC, Cửa sổ vẫn mở thông gió)',
+        label: 'Bước 4/5: Khí gas khuếch tán dần (RECOVERY – 1440 ADC, Van gas vẫn giữ đóng)',
         delayMs: 4500,
       },
       {
         scenario: 'NORMAL',
-        label: 'Bước 5/5: Hệ thống phục hồi an toàn (NORMAL – 680 ADC, Đóng cửa sổ, RESOLVED cảnh báo)',
+        label: 'Bước 5/5: Hệ thống phục hồi an toàn (NORMAL – 680 ADC, Gas giảm; vẫn RECOVERY, van đóng)',
         delayMs: 0,
       },
     ];
@@ -583,19 +601,19 @@ export class GasCheckEngine {
     if (validation.allowed) {
       if (this.mode === 'DEMO') {
         if (cmdReq.command === 'REQUEST_RESET' && this.currentTelemetry) {
-          this.demoTargetAdc = 680;
           this.demoSensorFault = false;
           this.demoScenario = 'NORMAL';
           const prev = this.currentTelemetry.state;
           const nextTelemetry: TelemetryPayload = {
             ...this.currentTelemetry,
-            gas_raw: 680,
-            gas_filtered: 680,
             state: 'NORMAL',
             led: 'GREEN',
             buzzer: false,
-            window: 'CLOSED',
-            servo_angle: 0,
+            window: this.demoValveLatched ? 'CLOSED' : 'OPEN',
+            valve: this.demoValveLatched ? 'CLOSED' : 'OPEN',
+            valve_latched: this.demoValveLatched,
+            fan: this.demoAirAdc >= 2000,
+            servo_angle: this.demoValveLatched ? 0 : 90,
             sensor_fault: false,
             timestamp: Date.now(),
             seq_id: this.seqCounter++,
@@ -622,7 +640,7 @@ export class GasCheckEngine {
                 this.currentTelemetry.gas_raw,
                 this.demoSensorFault,
                 this.currentTelemetry.state,
-                thresholdsNow
+                thresholdsNow, this.demoAirAdc, this.demoValveLatched
               );
               this.currentTelemetry = {
                 ...this.currentTelemetry,
@@ -639,7 +657,7 @@ export class GasCheckEngine {
         this.mqttClient.publish(
           MQTT_TOPICS.cmd,
           JSON.stringify({
-            cmd: cmdReq.command,
+            cmd: cmdReq.command === 'PING_STATUS' ? 'PING' : cmdReq.command,
             command: cmdReq.command,
             device_id: cmdReq.deviceId,
             requested_at: cmdReq.requestedAt,
@@ -660,6 +678,7 @@ export class GasCheckEngine {
     error?: string;
     snapshot: FullSystemSnapshot;
   } {
+    if (this.mode === 'LIVE') return { ok: false, error: 'Ngưỡng LIVE được cố định trong firmware; chỉ chỉnh ngưỡng khi DEMO.', snapshot: this.getSnapshot() };
     const current = this.storage.getThresholds();
     const warning = next.warning ?? current.warning;
     const danger = next.danger ?? current.danger;

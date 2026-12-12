@@ -292,7 +292,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
 
         {/* Footer Safety Note */}
         <div className="border-t border-slate-200 bg-slate-50 px-5 py-3 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
-          Lưu ý an toàn: Nút <strong>Xác nhận (ACK)</strong> chỉ đánh dấu người vận hành đã nhận thông báo, không tắt còi Buzzer hoặc đóng cửa sổ Servo khi khí gas chưa về ngưỡng NORMAL.
+          Lưu ý an toàn: Nút <strong>Xác nhận (ACK)</strong> chỉ đánh dấu người vận hành đã nhận thông báo, không tắt còi Buzzer hoặc mở lại van gas Servo khi khí gas chưa về ngưỡng NORMAL.
         </div>
       </aside>
     </div>
