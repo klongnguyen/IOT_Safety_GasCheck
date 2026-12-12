@@ -12,7 +12,7 @@
     "name": "HiveMQ Public Broker",
     "broker": "broker.hivemq.com",
     "port": "1883",
-    "clientid": "nodered_n19_middleware",
+    "clientid": "",
     "autoConnect": true,
     "usetls": false,
     "protocolVersion": "4",
@@ -107,7 +107,7 @@
     "type": "function",
     "z": "tab_gascheck",
     "name": "Middleware Data Processor & Context Storage",
-    "func": "// Luu tru context vao flow memory\nvar data = msg.payload;\n// Phong truong hop payload van la chuoi JSON (MQTT auto-detect + JSON node)\nif (typeof data === 'string') { try { data = JSON.parse(data); msg.payload = data; } catch (e) {} }\n// Kiem tra schema toi thieu: thieu truong hoac ADC ngoai 0-4095 -> bo goi tin, ghi canh bao\nvar STATES = ['NORMAL', 'WARNING', 'DANGER', 'RECOVERY', 'FAULT'];\nif (!data || typeof data !== 'object' ||\n    typeof data.gas_filtered !== 'number' || data.gas_filtered < 0 || data.gas_filtered > 4095 ||\n    STATES.indexOf(data.state) === -1) {\n    node.warn('INVALID_TELEMETRY: goi tin sai dinh dang, bo qua: ' + JSON.stringify(data));\n    node.status({ fill: 'red', shape: 'ring', text: 'telemetry khong hop le' });\n    return null;\n}\nnode.status({ fill: 'green', shape: 'dot', text: data.state + ' · ' + data.gas_filtered });\n\nflow.set('currentGas', data.gas_filtered || data.gas_raw || 0);\nflow.set('currentState', data.state || 'UNKNOWN');\nflow.set('currentAir', data.air_raw);\nflow.set('currentAirQuality', data.air_quality || 'UNKNOWN');\nflow.set('currentRawGas', data.gas_raw);\nflow.set('lastTelemetryTime', Date.now());\nflow.set('windowStatus', data.window || 'UNKNOWN');\nflow.set('buzzerStatus', data.buzzer ? 'ON' : 'OFF');\n\n// Tao cac message rieng cho Dashboard va Debug\nvar msgGas = { payload: data.gas_filtered, topic: 'gas' };\nvar msgState = { payload: 'Trang thai: ' + data.state, topic: 'state' };\nvar msgWindow = { payload: 'Van gas: ' + (data.valve || data.window) + ' | Quat: ' + data.fan + ' | MQ135: ' + data.air_raw + ' ADC (' + data.air_quality + ')' , topic: 'window' };\nvar msgBuzzer = { payload: 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };\n\nreturn [msg, msgGas, msgState, msgWindow, msgBuzzer];",
+    "func": "// Luu tru context vao flow memory\nvar data = msg.payload;\n// Phong truong hop payload van la chuoi JSON (MQTT auto-detect + JSON node)\nif (typeof data === 'string') { try { data = JSON.parse(data); msg.payload = data; } catch (e) {} }\n// Kiem tra schema toi thieu: thieu truong hoac ADC ngoai 0-4095 -> bo goi tin, ghi canh bao\nvar STATES = ['NORMAL', 'WARNING', 'DANGER', 'RECOVERY', 'FAULT'];\nif (!data || typeof data !== 'object' ||\n    typeof data.gas_filtered !== 'number' || data.gas_filtered < 0 || data.gas_filtered > 4095 ||\n    STATES.indexOf(data.state) === -1) {\n    node.warn('INVALID_TELEMETRY: goi tin sai dinh dang, bo qua: ' + JSON.stringify(data));\n    node.status({ fill: 'red', shape: 'ring', text: 'telemetry khong hop le' });\n    return null;\n}\nnode.status({ fill: 'green', shape: 'dot', text: data.state + ' · ' + data.gas_filtered });\n\nflow.set('currentGas', data.gas_filtered || data.gas_raw || 0);\nflow.set('currentState', data.state || 'UNKNOWN');\nflow.set('currentAir', data.air_raw);\nflow.set('currentAirQuality', data.air_quality || 'UNKNOWN');\nflow.set('currentRawGas', data.gas_raw);\nflow.set('lastTelemetryTime', Date.now());\nflow.set('windowStatus', data.window || 'UNKNOWN');\nflow.set('buzzerStatus', data.buzzer ? 'ON' : 'OFF');\n\n// Tao cac message rieng cho Dashboard va Debug\nvar msgGas = { payload: data.gas_filtered, topic: 'gas' };\nvar msgState = { payload: 'Trang thai nhan gan nhat: ' + data.state, topic: 'state' };\nvar msgWindow = { payload: 'Van gas: ' + (data.valve || data.window) + ' | Quat: ' + data.fan + ' | MQ135: ' + data.air_raw + ' ADC (' + data.air_quality + ')' , topic: 'window' };\nvar msgBuzzer = { payload: 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };\n\nreturn [msg, msgGas, msgState, msgWindow, msgBuzzer];",
     "outputs": 5,
     "noerr": 0,
     "initialize": "",
@@ -391,14 +391,15 @@
     "type": "function",
     "z": "tab_gascheck",
     "name": "Rule 4: Network Liveness Watchdog",
-    "func": "var lastTime = flow.get('lastTelemetryTime');\nif (!lastTime) {\n    node.status({ fill: 'grey', shape: 'ring', text: 'cho telemetry dau tien' });\n    return [{ payload: 'Dang cho goi tin telemetry dau tien tu ESP32...' }, null];\n}\n\nvar diff = Date.now() - lastTime;\nvar wasOffline = flow.get('deviceOffline') || false;\nif (diff > 10000) {\n    var info = {\n        alert: 'DEVICE_OFFLINE',\n        severity: 'FAULT',\n        message: 'Thiet bi mat tin hieu qua 10 giay! Kiem tra nguon hoac Wi-Fi.',\n        last_seen_sec_ago: Math.round(diff / 1000)\n    };\n    node.status({ fill: 'red', shape: 'dot', text: 'OFFLINE ' + info.last_seen_sec_ago + 's' });\n    flow.set('deviceOffline', true);\n    // Chi day canh bao 1 lan khi chuyen sang offline, tranh spam moi 5 s\n    return [{ payload: info }, wasOffline ? null : { payload: info }];\n}\nif (wasOffline) {\n    flow.set('deviceOffline', false);\n    node.status({ fill: 'green', shape: 'dot', text: 'online' });\n    return [{ payload: 'Thiet bi da ket noi lai' },\n            { payload: { alert: 'DEVICE_ONLINE', severity: 'INFO', message: 'Thiet bi da ket noi lai.' } }];\n}\nnode.status({ fill: 'green', shape: 'dot', text: 'online · tre ' + Math.round(diff / 1000) + 's' });\nreturn [{ payload: 'Thiet bi dang hoat dong binh thuong. Do tre: ' + Math.round(diff / 1000) + 's' }, null];",
+    "func": "var lastTime = flow.get('lastTelemetryTime');\nif (!lastTime) {\n    node.status({ fill: 'grey', shape: 'ring', text: 'cho telemetry dau tien' });\n    return [{ payload: 'Dang cho goi tin telemetry dau tien tu ESP32...' }, null];\n}\n\nvar diff = Date.now() - lastTime;\nvar wasOffline = flow.get('deviceOffline') || false;\nif (diff > 45000) {\n    var info = {\n        alert: 'DEVICE_OFFLINE',\n        severity: 'FAULT',\n        message: 'Thiet bi mat tin hieu qua 45 giay! Kiem tra nguon hoac Wi-Fi.',\n        last_seen_sec_ago: Math.round(diff / 1000)\n    };\n    node.status({ fill: 'red', shape: 'dot', text: 'OFFLINE ' + info.last_seen_sec_ago + 's' });\n    flow.set('deviceOffline', true);\n    // Chi day canh bao 1 lan khi chuyen sang offline, tranh spam moi 5 s\n    return [{ payload: info }, wasOffline ? null : { payload: info }];\n}\nif (wasOffline) {\n    flow.set('deviceOffline', false);\n    node.status({ fill: 'green', shape: 'dot', text: 'online' });\n    return [{ payload: 'Thiet bi da ket noi lai' },\n            { payload: { alert: 'DEVICE_ONLINE', severity: 'INFO', message: 'Thiet bi da ket noi lai.' } }];\n}\nnode.status({ fill: 'green', shape: 'dot', text: 'online · tre ' + Math.round(diff / 1000) + 's' });\nreturn [{ payload: 'Thiet bi dang hoat dong binh thuong. Do tre: ' + Math.round(diff / 1000) + 's' }, null];",
     "outputs": 2,
     "noerr": 0,
     "x": 440,
     "y": 560,
     "wires": [
       [
-        "node_debug_watchdog"
+        "node_debug_watchdog",
+        "node_fn_dashboard_liveness"
       ],
       [
         "node_fn_alert_dispatcher"
@@ -663,6 +664,38 @@
     "topic": "Kết quả điều khiển",
     "x": 1150,
     "y": 400,
+    "wires": []
+  },
+  {
+    "id": "node_fn_dashboard_liveness",
+    "type": "function",
+    "z": "tab_gascheck",
+    "name": "Dashboard telemetry age",
+    "func": "var last = flow.get('lastTelemetryTime');\nif (!Number.isFinite(last)) return {payload:'Dữ liệu: CHƯA NHẬN TELEMETRY từ ESP32'};\nvar age = Math.max(0, Math.floor((Date.now()-last)/1000));\nreturn {payload:age > 45 ? 'Dữ liệu: QUÁ HẠN / MẤT TÍN HIỆU · mẫu cuối '+age+' giây trước' : 'Dữ liệu: MỚI · nhận '+age+' giây trước'};\n",
+    "outputs": 1,
+    "noerr": 0,
+    "x": 700,
+    "y": 560,
+    "wires": [
+      [
+        "ui_text_liveness"
+      ]
+    ]
+  },
+  {
+    "id": "ui_text_liveness",
+    "type": "ui_text",
+    "z": "tab_gascheck",
+    "group": "ui_group_actuators",
+    "order": 4,
+    "width": "6",
+    "height": "2",
+    "name": "Telemetry freshness",
+    "label": "",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 1100,
+    "y": 560,
     "wires": []
   }
 ]

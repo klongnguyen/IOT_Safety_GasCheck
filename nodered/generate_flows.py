@@ -15,7 +15,7 @@ flows = [
         "name": "HiveMQ Public Broker",
         "broker": "broker.hivemq.com",
         "port": "1883",
-        "clientid": "nodered_n19_middleware",
+        "clientid": "",
         "autoConnect": True,
         "usetls": False,
         "protocolVersion": "4",
@@ -129,7 +129,7 @@ flow.set('buzzerStatus', data.buzzer ? 'ON' : 'OFF');
 
 // Tao cac message rieng cho Dashboard va Debug
 var msgGas = { payload: data.gas_filtered, topic: 'gas' };
-var msgState = { payload: 'Trang thai: ' + data.state, topic: 'state' };
+var msgState = { payload: 'Trang thai nhan gan nhat: ' + data.state, topic: 'state' };
 var msgWindow = { payload: 'Van gas: ' + (data.valve || data.window) + ' | Quat: ' + data.fan + ' | MQ135: ' + data.air_raw + ' ADC (' + data.air_quality + ')' , topic: 'window' };
 var msgBuzzer = { payload: 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };
 
@@ -472,11 +472,11 @@ if (!lastTime) {
 
 var diff = Date.now() - lastTime;
 var wasOffline = flow.get('deviceOffline') || false;
-if (diff > 10000) {
+if (diff > 45000) {
     var info = {
         alert: 'DEVICE_OFFLINE',
         severity: 'FAULT',
-        message: 'Thiet bi mat tin hieu qua 10 giay! Kiem tra nguon hoac Wi-Fi.',
+        message: 'Thiet bi mat tin hieu qua 45 giay! Kiem tra nguon hoac Wi-Fi.',
         last_seen_sec_ago: Math.round(diff / 1000)
     };
     node.status({ fill: 'red', shape: 'dot', text: 'OFFLINE ' + info.last_seen_sec_ago + 's' });
@@ -751,6 +751,14 @@ flows.extend([
     {'id':'node_fn_command_feedback','type':'function','z':'tab_gascheck','name':'ESP32 command result','func':(command_dir/'dashboard_reply.js').read_text(encoding='utf-8-sig'),'outputs':1,'noerr':0,'x':600,'y':340,'wires':[['ui_text_command_result','ui_toast_command']]},
     {'id':'ui_text_command_result','type':'ui_text','z':'tab_gascheck','group':'ui_group_control','order':3,'width':'6','height':'3','name':'Command feedback','label':'Kết quả lệnh','format':'{{msg.payload}}','layout':'col-center','x':1140,'y':360,'wires':[]},
     {'id':'ui_toast_command','type':'ui_toast','z':'tab_gascheck','name':'Command feedback toast','position':'top right','displayTime':'6','highlight':'#0284c7','sendall':True,'outputs':0,'ok':'OK','cancel':'','raw':False,'topic':'Kết quả điều khiển','x':1150,'y':400,'wires':[]}
+])
+
+# Keep cached sensor values visibly distinguished from current liveness.
+for item in flows:
+    if item.get('id') == 'node_fn_watchdog': item['wires'][0].append('node_fn_dashboard_liveness')
+flows.extend([
+    {'id':'node_fn_dashboard_liveness','type':'function','z':'tab_gascheck','name':'Dashboard telemetry age','func':(command_dir/'dashboard_liveness.js').read_text(encoding='utf-8-sig'),'outputs':1,'noerr':0,'x':700,'y':560,'wires':[['ui_text_liveness']]},
+    {'id':'ui_text_liveness','type':'ui_text','z':'tab_gascheck','group':'ui_group_actuators','order':4,'width':'6','height':'2','name':'Telemetry freshness','label':'','format':'{{msg.payload}}','layout':'col-center','x':1100,'y':560,'wires':[]}
 ])
 
 with open("nodered/flows.json", "w", encoding="utf-8") as f:
