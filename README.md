@@ -47,6 +47,8 @@ Tạo thư mục TEMP trước khi dùng. Chạy PlatformIO bằng môi trườn
 
 MQ2 cảnh báo sớm từ 1500, thoát WARNING dưới 1300; MQ135 có hysteresis 2000/1800. ADC MQ2 sát 0 kéo dài >2 giây chỉ là heuristic lỗi tín hiệu, không phải chẩn đoán cảm biến đầy đủ.
 
+Buzzer piezo Wokwi được phát xung PWM 2 kHz, duty 50% trên GPIO23 (LEDC channel 2, timer 1 ở core ESP32 đang dùng), tách timer servo 50 Hz. DANGER phát liên tục cho đến khi rời trạng thái; WARNING/RECOVERY/FAULT phát theo nhịp. Nút TEST_ALARM chỉ thử trong 2 giây rồi trở lại nhịp của FSM, không làm tắt còi khi vẫn DANGER. Sau khi build firmware mới, dừng/chạy lại Wokwi để nạp bản mới.
+
 ## Kiến trúc và kiểm thử
 
 [Kiến trúc 4 tầng](docs/KienTrucVatLy_GasCheck_V2.md) · [MQTT](docs/MQTT_Topic_Map.md) · [Pinout](docs/wiring/Pinout_V2.md) · [Kịch bản & kết quả](docs/TEST_REPORT.md).

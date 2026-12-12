@@ -13,9 +13,12 @@ inline int pins[64] = {};
 inline int analogRead(int) { return 680; }
 inline void pinMode(int, int) {}
 inline void digitalWrite(int pin, int value) { pins[pin] = value; }
-inline void ledcSetup(int,int,int) {}
-inline void ledcAttachPin(int,int) {}
-inline void ledcWrite(int,int) {}
+inline int pwmFrequency[16] = {};
+inline int pwmDuty[16] = {};
+inline int pwmPin[16] = {};
+inline void ledcSetup(int channel,int frequency,int) { pwmFrequency[channel] = frequency; }
+inline void ledcAttachPin(int pin,int channel) { pwmPin[channel] = pin; }
+inline void ledcWrite(int channel,int duty) { pwmDuty[channel] = duty; }
 inline long map(long v,long a,long b,long c,long d) { return (v-a)*(d-c)/(b-a)+c; }
 inline unsigned long millis() { return 5000; }
 struct SerialStub { void println(const char*){}; };

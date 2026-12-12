@@ -24,7 +24,7 @@
       "left": 309,
       "attrs": {
         "volume": "1.0",
-        "hasDriver": "1"
+        "mode": "smooth"
       }
     },
     {
