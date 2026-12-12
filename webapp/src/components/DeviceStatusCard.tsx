@@ -19,7 +19,8 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
 }) => {
   const isOffline = effectiveState === 'OFFLINE' || effectiveState === 'STALE';
   const activeLed = isOffline ? 'UNKNOWN' : telemetry?.led ?? 'OFF';
-  const buzzerActive = !isOffline && Boolean(telemetry?.buzzer);
+  const recoveryReminder = !isOffline && effectiveState === 'RECOVERY';
+  const buzzerActive = !isOffline && (recoveryReminder || Boolean(telemetry?.buzzer));
   const windowState = isOffline ? 'UNKNOWN' : telemetry?.window ?? 'UNKNOWN';
   const servoAngle = isOffline ? null : telemetry?.servo_angle ?? (windowState === 'OPEN' ? 90 : 0);
 
@@ -153,13 +154,13 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
             </div>
           </div>
           <span
-            className={`font-mono text-xs font-bold whitespace-nowrap shrink-0 ${
+            className={`text-right text-xs font-bold ${
               buzzerActive
                 ? 'text-red-600 dark:text-red-400'
                 : 'text-slate-500 dark:text-slate-400'
             }`}
           >
-            {isOffline ? 'UNKNOWN' : buzzerActive ? 'ON · ĐANG HÚ' : 'OFF · IM LẶNG'}
+            {isOffline ? 'UNKNOWN' : recoveryReminder ? 'Còi nhắc ngắt quãng' : buzzerActive ? 'ON · ĐANG HÚ' : 'OFF · IM LẶNG'}
           </span>
         </div>
 
@@ -167,7 +168,7 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
           <div className="flex items-center justify-between text-xs">
             <span className="text-slate-500 dark:text-slate-400">Kiểu phát âm thanh:</span>
             <span className="font-mono font-semibold text-slate-900 dark:text-white">
-              {isOffline ? 'UNKNOWN' : !buzzerActive
+              {isOffline ? 'UNKNOWN' : recoveryReminder ? '100 ms mỗi 2 giây' : !buzzerActive
                 ? 'NONE (Tắt)'
                 : effectiveState === 'DANGER'
                   ? 'CONTINUOUS (Liên tục khẩn cấp)'
