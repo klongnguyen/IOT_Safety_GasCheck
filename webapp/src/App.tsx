@@ -32,6 +32,7 @@ import {
 } from './backend/mqttAndSimulationEngine';
 import { soundAndNotificationService } from './services/soundAndNotification';
 import { AlertBanner } from './components/AlertBanner';
+import { CommandFeedback } from './components/CommandFeedback';
 import { SystemStatusCard } from './components/SystemStatusCard';
 import { AirGauge } from './components/AirGauge';
 import { GasGauge } from './components/GasGauge';
@@ -670,9 +671,7 @@ export default function App() {
               onNavigateToAlerts={() => setActiveNav('alerts')}
             />
 
-            {(commandSending || commandError || snapshot?.lastCommandResult) && <div role="status" aria-live="polite" className="mb-4 rounded-xl border border-cyan-200 bg-cyan-50 p-3 text-sm dark:border-cyan-900 dark:bg-cyan-950/30">
-              {commandError || (commandSending?'Đang gửi lệnh…':`${snapshot?.lastCommandResult?.command}: ${snapshot?.lastCommandResult?.reasonVi}`)}
-            </div>}
+            <CommandFeedback sending={commandSending} error={commandError} result={snapshot?.lastCommandResult ?? null} />
 
             {/* View 1: Overview Dashboard */}
             {activeNav === 'overview' && (
