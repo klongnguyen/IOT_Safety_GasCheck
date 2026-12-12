@@ -80,7 +80,7 @@ export const GasGauge: React.FC<GasGaugeProps> = ({
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
             }`}
           >
-            Đã lọc nhiễu (EMA)
+            Đã lọc nhiễu
           </button>
         </div>
       </div>
@@ -129,7 +129,7 @@ export const GasGauge: React.FC<GasGaugeProps> = ({
           {/* Center Numeric Readout */}
           <div className="absolute bottom-2 flex flex-col items-center text-center">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {displayMode === 'RAW' ? 'GIÁ TRỊ ADC THÔ' : 'GIÁ TRỊ ĐÃ LỌC EMA'}
+              {displayMode === 'RAW' ? 'GIÁ TRỊ ADC THÔ' : 'GIÁ TRỊ ĐÃ LỌC'}
             </span>
             <div className="mt-0.5 flex items-baseline gap-1">
               <span className="font-mono text-4xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
@@ -144,6 +144,11 @@ export const GasGauge: React.FC<GasGaugeProps> = ({
             </span>
           </div>
         </div>
+
+        <p className="text-center text-xs text-slate-500 dark:text-slate-400">
+          Mẫu lúc ESP32 chạy: <span className="font-mono">{telemetry?.uptime_sec ?? '--'}s</span>
+          {' · '}So sánh với thời điểm [s] trên Serial
+        </p>
 
         {/* Multi-zone Threshold Bar */}
         <div className="mt-3 w-full">

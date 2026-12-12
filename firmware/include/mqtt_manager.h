@@ -26,7 +26,7 @@ public:
     lastStatusHeartbeat(0) {}
 
   void init() {
-    Serial.println("\n[NETWORK] Khoi tao ket noi Wi-Fi va MQTT...");
+    Serial.println("[NETWORK] Starting Wi-Fi and MQTT...");
     WiFi.mode(WIFI_STA);
     WiFi.begin(DEFAULT_WIFI_SSID, DEFAULT_WIFI_PASS);
 
@@ -46,7 +46,7 @@ public:
     if (WiFi.status() != WL_CONNECTED) {
       if (currentMillis - lastReconnectAttempt >= MQTT_RECONNECT_INTERVAL_MS) {
         lastReconnectAttempt = currentMillis;
-        Serial.printf("[WIFI] Dang ket noi Wi-Fi '%s'...\n", DEFAULT_WIFI_SSID);
+        Serial.printf("[WIFI] Dang ket noi Wi-Fi '%s'...\r\n", DEFAULT_WIFI_SSID);
         WiFi.reconnect();
       }
       return; // Do not attempt MQTT if Wi-Fi is not connected
@@ -70,7 +70,7 @@ public:
   }
 
   void reconnectMqtt() {
-    Serial.printf("[MQTT] Dang ket noi toi Broker %s:%d...\n", MQTT_BROKER_HOST, MQTT_BROKER_PORT);
+    Serial.printf("[MQTT] Dang ket noi toi Broker %s:%d...\r\n", MQTT_BROKER_HOST, MQTT_BROKER_PORT);
     
     // LWT Payload
     const char* lwtTopic = TOPIC_STATUS;
@@ -85,9 +85,9 @@ public:
 
       // Subscribe to command topic
       client.subscribe(TOPIC_CMD);
-      Serial.printf("[MQTT] Da subscribe topic dieu khien: %s\n", TOPIC_CMD);
+      Serial.printf("[MQTT] Da subscribe topic dieu khien: %s\r\n", TOPIC_CMD);
     } else {
-      Serial.printf("[MQTT] Ket noi that bai, rc=%d. Se thu lai sau 5s.\n", client.state());
+      Serial.printf("[MQTT] Ket noi that bai, rc=%d. Se thu lai sau 5s.\r\n", client.state());
     }
   }
 
@@ -121,8 +121,7 @@ public:
       serializeJson(doc, buffer, sizeof(buffer));
       client.publish(TOPIC_TELEMETRY, buffer);
       
-      // Also log locally to Serial
-      Serial.printf("[MQTT-UPLINK] Telemetry -> %s\n", buffer);
+      // Telemetry JSON is sent to MQTT only; keep Serial readable.
     }
   }
 
@@ -145,7 +144,7 @@ public:
     char buffer[640];
     serializeJson(doc, buffer, sizeof(buffer));
     client.publish(TOPIC_EVENT, buffer, false); // Do not replay old emergency transitions on subscribe
-    Serial.printf("[MQTT-EVENT] Event -> %s\n", buffer);
+    // The local loop already logs the state transition.
   }
 
   // Publish device lifecycle status
@@ -166,21 +165,22 @@ public:
 
   // Process incoming downlink command from Node-RED or MQTTX
   void handleCommand(char* topic, byte* payload, unsigned int length, int currentGas) {
-    Serial.printf("[MQTT-DOWNLINK] Nhan lenh tu topic: %s (do dai: %u bytes)\n", topic, length);
+
     
     char jsonStr[length + 1];
     memcpy(jsonStr, payload, length);
     jsonStr[length] = '\0';
-    Serial.printf("[MQTT-DOWNLINK] Noi dung raw: %s\n", jsonStr);
+
 
     JsonDocument doc;
     DeserializationError error = deserializeJson(doc, jsonStr);
     if (error) {
-      Serial.printf("[MQTT-DOWNLINK] Loi parse JSON: %s\n", error.c_str());
+      Serial.printf("[MQTT-DOWNLINK] Loi parse JSON: %s\r\n", error.c_str());
       return;
     }
 
     const char* cmd = doc["cmd"] | "";
+    Serial.printf("[COMMAND] %.32s\r\n", cmd);
 
     // 1. Command: REQUEST_RESET
     if (strcmp(cmd, "REQUEST_RESET") == 0) {
@@ -237,7 +237,7 @@ public:
       serializeJson(resp, respBuf);
       client.publish(TOPIC_EVENT, respBuf);
     } else {
-      Serial.printf("[COMMAND] Lenh khong xac dinh: '%s'\n", cmd);
+      Serial.printf("[COMMAND] Lenh khong xac dinh: '%s'\r\n", cmd);
     }
   }
 
