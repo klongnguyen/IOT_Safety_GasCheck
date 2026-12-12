@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 flows = [
     {
@@ -120,6 +121,7 @@ node.status({ fill: 'green', shape: 'dot', text: data.state + ' · ' + data.gas_
 flow.set('currentGas', data.gas_filtered || data.gas_raw || 0);
 flow.set('currentState', data.state || 'UNKNOWN');
 flow.set('currentAir', data.air_raw);
+flow.set('currentAirQuality', data.air_quality || 'UNKNOWN');
 flow.set('currentRawGas', data.gas_raw);
 flow.set('lastTelemetryTime', Date.now());
 flow.set('windowStatus', data.window || 'UNKNOWN');
@@ -733,6 +735,23 @@ return null;"""
 for item in flows:
     if item.get('id') == 'node_json_telemetry':
         item['wires'][0].append('node_fn_air_alert')
+
+# Explicit UI feedback for command dispatch and matching ESP32 responses.
+command_dir = Path(__file__).parent / 'functions'
+for item in flows:
+    if item.get('id') == 'node_fn_safety_interlock_check':
+        item['name'] = 'Dashboard command interlock + pending/timeout'
+        item['func'] = (command_dir / 'dashboard_command.js').read_text(encoding='utf-8-sig')
+        item['wires'][1] = ['ui_text_command_result', 'ui_toast_command']
+    if item.get('id') == 'ui_btn_test_alarm':
+        item['wires'] = [['node_fn_safety_interlock_check']]
+    if item.get('id') == 'node_json_event':
+        item['wires'][0].append('node_fn_command_feedback')
+flows.extend([
+    {'id':'node_fn_command_feedback','type':'function','z':'tab_gascheck','name':'ESP32 command result','func':(command_dir/'dashboard_reply.js').read_text(encoding='utf-8-sig'),'outputs':1,'noerr':0,'x':600,'y':340,'wires':[['ui_text_command_result','ui_toast_command']]},
+    {'id':'ui_text_command_result','type':'ui_text','z':'tab_gascheck','group':'ui_group_control','order':3,'width':'6','height':'3','name':'Command feedback','label':'Kết quả lệnh','format':'{{msg.payload}}','layout':'col-center','x':1140,'y':360,'wires':[]},
+    {'id':'ui_toast_command','type':'ui_toast','z':'tab_gascheck','name':'Command feedback toast','position':'top right','displayTime':'6','highlight':'#0284c7','sendall':True,'outputs':0,'ok':'OK','cancel':'','raw':False,'topic':'Kết quả điều khiển','x':1150,'y':400,'wires':[]}
+])
 
 with open("nodered/flows.json", "w", encoding="utf-8") as f:
     json.dump(flows, f, indent=2, ensure_ascii=False)

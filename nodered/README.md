@@ -117,3 +117,15 @@ node-red
 Mở chat với bot và nhấn Start trước khi thử. Import flows.json, Deploy rồi chạy Wokwi, tăng MQ2 qua 2500 ADC. Kiểm tra node debug Telegram và tin nhắn trong chat. Không gửi token lên repository. Chưa có token/chat ID thì flow vẫn hiển thị Dashboard, không gửi Telegram.
 
 Kiểm thử logic không cần bot thật: `node --test tests/nodered.test.mjs` từ repo root. Kiểm thử này không chứng minh Telegram đã nhận được tin hoặc Node-RED đã Deploy. Nếu sửa generator, tái tạo flow bằng `python nodered/generate_flows.py` từ repo root.
+## Phản hồi hai nút điều khiển — cập nhật 12/12/2026
+
+Cả Reset và Test còi đi qua một bộ điều phối lệnh. Dashboard có dòng Kết quả lệnh và thông báo nổi: đang gửi/chờ ESP32, chấp nhận/từ chối, hoặc timeout 10 giây. Gửi MQTT không được coi là ESP32 đã xác nhận.
+
+Reset chỉ gửi khi telemetry còn mới (<45 giây), trạng thái RECOVERY, MQ2 raw/filtered trong (25,1300), MQ135 có trạng thái NORMAL. Lệnh thử còi được chặn khi đang DANGER hoặc chưa có dữ liệu mới. Reset không mở lại van.
+
+- `python nodered/generate_flows.py` tạo flow chuẩn từ source, gồm hai function trong `nodered/functions/`.
+- `node --test tests/nodered.test.mjs tests/nodered-commands.test.mjs`: 9 kiểm thử logic.
+- `python nodered/deploy_command_feedback.py`: cập nhật riêng các node điều khiển/phản hồi vào Node-RED local cổng1880, có backup ở E:/CodexBuildCache/nodered và kiểm tra revision để tránh ghi đè thay đổi đồng thời. Không thay thế các flow/broker/Telegram khác.
+
+Đã Deploy bản vá vào runtime local và thử nút Test còi: quan sát MQTT nhận TEST_ALARM, ESP32 trả EXECUTING và telemetry buzzer=true rồi false. Chưa đánh giá âm thanh loa thực tế. Đối chiếu phản hồi theo device+command; firmware chưa echo request_id nên không phân biệt tuyệt đối phản hồi cũ bị trễ nhưng cùng loại lệnh. Retained event bị bỏ qua.
+Lần thử Reset trên Dashboard trong lượt này đã hiện timeout; chưa nhận phản hồi xác nhận nên không khẳng định reset thực tế thành công. Khi kết nối MQTT chập chờn, cần thử lại sau khi Wokwi có telemetry mới.
