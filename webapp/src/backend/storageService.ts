@@ -5,7 +5,7 @@ import {
   DEFAULT_THRESHOLDS,
   TelemetryPayload,
   ThresholdConfig,
-  computeFilteredAdc,
+  DataSourceMode,
 } from '../shared/gascheckCore.ts';
 
 export interface StateLogEntry {
@@ -26,7 +26,6 @@ export interface PersistedDatabase {
 }
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
-const DB_FILE = path.join(DATA_DIR, 'gascheck-db.json');
 const MAX_TELEMETRY_RECORDS = 1500;
 const MAX_ALERT_RECORDS = 300;
 const MAX_STATE_LOGS = 300;
@@ -44,22 +43,26 @@ export class StorageService {
   private data: PersistedDatabase;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor() {
+  private readonly dataDir: string;
+  private readonly dbFile: string;
+
+  constructor(directory = DATA_DIR) {
+    this.dataDir = directory;
+    this.dbFile = path.join(directory, 'gascheck-db.json');
     this.data = this.loadFromDisk();
   }
 
   private loadFromDisk(): PersistedDatabase {
     try {
-      if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
+      if (!fs.existsSync(this.dataDir)) {
+        fs.mkdirSync(this.dataDir, { recursive: true });
       }
-      if (fs.existsSync(DB_FILE)) {
-        const raw = fs.readFileSync(DB_FILE, 'utf-8');
+      if (fs.existsSync(this.dbFile)) {
+        const raw = fs.readFileSync(this.dbFile, 'utf-8');
         const parsed = JSON.parse(raw) as Partial<PersistedDatabase>;
         if (
           parsed &&
           Array.isArray(parsed.telemetryHistory) &&
-          parsed.telemetryHistory.length > 0 &&
           Array.isArray(parsed.alerts)
         ) {
           return {
@@ -81,10 +84,10 @@ export class StorageService {
 
   private writeImmediately(payload: PersistedDatabase): void {
     try {
-      if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
+      if (!fs.existsSync(this.dataDir)) {
+        fs.mkdirSync(this.dataDir, { recursive: true });
       }
-      fs.writeFileSync(DB_FILE, JSON.stringify(payload, null, 2), 'utf-8');
+      fs.writeFileSync(this.dbFile, JSON.stringify(payload, null, 2), 'utf-8');
     } catch (err) {
       console.error('[GasCheck Storage] Lỗi ghi dữ liệu:', err);
     }
@@ -98,6 +101,12 @@ export class StorageService {
     }, 300);
   }
 
+  public dispose(): void {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    this.writeImmediately(this.data);
+  }
+
   public addTelemetry(point: TelemetryPayload): void {
     this.data.telemetryHistory.push(point);
     if (this.data.telemetryHistory.length > MAX_TELEMETRY_RECORDS) {
@@ -108,8 +117,9 @@ export class StorageService {
     this.scheduleSave();
   }
 
-  public getTelemetryHistory(sinceTimestamp?: number, limit = 600): TelemetryPayload[] {
+  public getTelemetryHistory(sinceTimestamp?: number, limit = 600, mode?: DataSourceMode): TelemetryPayload[] {
     let list = this.data.telemetryHistory;
+    if (mode) list = list.filter(p => Boolean(p.is_simulation) === (mode === 'DEMO'));
     if (typeof sinceTimestamp === 'number' && sinceTimestamp > 0) {
       list = list.filter((p) => p.timestamp >= sinceTimestamp);
     }
@@ -119,8 +129,8 @@ export class StorageService {
     return list;
   }
 
-  public getAlerts(): AlertEvent[] {
-    return this.data.alerts;
+  public getAlerts(mode?: DataSourceMode): AlertEvent[] {
+    return mode ? this.data.alerts.filter(a => Boolean(a.isSimulation) === (mode === 'DEMO')) : this.data.alerts;
   }
 
   public setAlerts(alerts: AlertEvent[]): void {
@@ -141,8 +151,8 @@ export class StorageService {
     return newEntry;
   }
 
-  public getStateLogs(): StateLogEntry[] {
-    return this.data.stateLogs;
+  public getStateLogs(mode?: DataSourceMode): StateLogEntry[] {
+    return mode ? this.data.stateLogs.filter(a => Boolean(a.isSimulation) === (mode === 'DEMO')) : this.data.stateLogs;
   }
 
   public getThresholds(): ThresholdConfig {

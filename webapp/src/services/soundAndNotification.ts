@@ -173,7 +173,7 @@ class SoundAndNotificationService {
         return {
           sentBrowser: false,
           playedSound: true,
-          messageVi: 'Đã phát âm thanh kiểm tra (Trình duyệt hạn chế cửa sổ thông báo nổi trong khung xem trước).',
+          messageVi: 'Đã phát âm thanh kiểm tra (Trình duyệt hạn chế van gas thông báo nổi trong khung xem trước).',
         };
       }
     }

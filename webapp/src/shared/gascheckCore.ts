@@ -36,6 +36,11 @@ export const MQTT_TOPICS = {
 
 export interface TelemetryPayload {
   device_id: string;
+  air_raw?: number;
+  air_quality?: "NORMAL" | "POOR";
+  fan?: boolean;
+  valve?: WindowServoState;
+  valve_latched?: boolean;
   gas_raw: number;
   gas_filtered: number;
   state: GasSystemState;
@@ -101,7 +106,7 @@ export interface CommandRequest {
 
 export interface CommandValidationResult {
   allowed: boolean;
-  status: 'ACK' | 'REJECTED';
+  status: 'ACK' | 'PENDING' | 'TIMEOUT' | 'REJECTED';
   code: string;
   reasonVi: string;
 }
@@ -129,76 +134,22 @@ export function computeFilteredAdc(rawAdc: number, previousFiltered: number | nu
  * Maps raw ADC and previous state to GasCheck V2 deterministic hardware state
  */
 export function deriveHardwareStateFromAdc(
-  gasRaw: number,
-  sensorFault: boolean,
-  previousState: GasSystemState,
-  thresholds: ThresholdConfig = DEFAULT_THRESHOLDS
-): {
-  state: GasSystemState;
-  led: LedColor;
-  buzzer: boolean;
-  window: WindowServoState;
-  servoAngle: number;
-} {
-  if (sensorFault || gasRaw < 0 || gasRaw > 4095 || Number.isNaN(gasRaw)) {
-    return {
-      state: 'FAULT',
-      led: 'RED',
-      buzzer: true,
-      window: 'OPEN',
-      servoAngle: 90,
-    };
-  }
-
-  if (gasRaw >= thresholds.danger) {
-    return {
-      state: 'DANGER',
-      led: 'RED',
-      buzzer: true,
-      window: 'OPEN',
-      servoAngle: 90,
-    };
-  }
-
-  // If transitioning down from DANGER, enter RECOVERY until safely below warning - hysteresis
-  if (previousState === 'DANGER' || previousState === 'RECOVERY') {
-    if (gasRaw >= thresholds.warning) {
-      return {
-        state: 'RECOVERY',
-        led: 'YELLOW',
-        buzzer: false,
-        window: 'OPEN',
-        servoAngle: 90,
-      };
-    }
-    if (gasRaw >= thresholds.warning - thresholds.hysteresis) {
-      return {
-        state: 'RECOVERY',
-        led: 'YELLOW',
-        buzzer: false,
-        window: 'OPEN',
-        servoAngle: 90,
-      };
-    }
-  }
-
-  if (gasRaw >= thresholds.warning) {
-    return {
-      state: 'WARNING',
-      led: 'YELLOW',
-      buzzer: true,
-      window: 'CLOSED',
-      servoAngle: 0,
-    };
-  }
-
-  return {
-    state: 'NORMAL',
-    led: 'GREEN',
-    buzzer: false,
-    window: 'CLOSED',
-    servoAngle: 0,
-  };
+  gasRaw: number, sensorFault: boolean, previousState: GasSystemState,
+  thresholds: ThresholdConfig = DEFAULT_THRESHOLDS, airRaw = 680, valveLatched = false, filteredGas = gasRaw, airWasPoor = false
+): { state: GasSystemState; led: LedColor; buzzer: boolean; window: WindowServoState;
+     servoAngle: number; fan: boolean; valveLatched: boolean; airPoor: boolean } {
+  const fault = sensorFault || !Number.isFinite(gasRaw) || gasRaw < 0 || gasRaw > 4095;
+  const gas = Math.max(gasRaw, filteredGas);
+  const airPoor = airRaw >= 2000 || (airWasPoor && airRaw >= 1800);
+  const danger = gas >= thresholds.danger || (previousState === 'DANGER' && gas >= thresholds.danger - 300);
+  const latched = valveLatched || danger || fault || previousState === 'DANGER' || previousState === 'RECOVERY' || previousState === 'FAULT';
+  const recovery = previousState === 'DANGER' || previousState === 'RECOVERY' || previousState === 'FAULT';
+  const warning = gas >= thresholds.warning || airPoor ||
+    (previousState === 'WARNING' && gas >= thresholds.warning - thresholds.hysteresis);
+  const state: GasSystemState = fault ? 'FAULT' : danger ? 'DANGER' : recovery ? 'RECOVERY' : warning ? 'WARNING' : 'NORMAL';
+  return { state, led: fault || danger ? 'RED' : state === 'NORMAL' ? 'GREEN' : 'YELLOW',
+    buzzer: state !== 'NORMAL', window: latched ? 'CLOSED' : 'OPEN', servoAngle: latched ? 0 : 90,
+    fan: state !== 'NORMAL' || airPoor, valveLatched: latched, airPoor };
 }
 
 /**
@@ -256,7 +207,7 @@ export function resolveEffectiveSystemState(params: {
   const stateMap: Record<GasSystemState, { label: string; desc: string }> = {
     NORMAL: {
       label: 'BÌNH THƯỜNG (NORMAL)',
-      desc: 'Tín hiệu ADC từ cảm biến MQ2 nằm trong ngưỡng an toàn. Hệ thống giám sát ổn định.',
+      desc: 'Tín hiệu cảm biến dưới ngưỡng cảnh báo. Trạng thái van được hiển thị riêng; không thay thế kiểm tra thực tế.',
     },
     WARNING: {
       label: 'CẢNH BÁO SỚM (WARNING)',
@@ -264,11 +215,11 @@ export function resolveEffectiveSystemState(params: {
     },
     DANGER: {
       label: 'NGUY HIỂM – RÒ RỈ KHÍ GAS (DANGER)',
-      desc: 'Phát hiện tín hiệu khí gas vượt ngưỡng nguy hiểm! Còi hú liên tục, LED đỏ sáng, Servo đã mở cửa sổ.',
+      desc: 'Phát hiện tín hiệu khí gas vượt ngưỡng nguy hiểm! Còi hú liên tục, LED đỏ sáng, đã gửi điều khiển đóng van gas; quạt mô phỏng bật.',
     },
     RECOVERY: {
       label: 'ĐANG CHỜ PHỤC HỒI (RECOVERY)',
-      desc: 'Tín hiệu MQ2 đã giảm sau sự cố nguy hiểm. Cửa sổ vẫn mở thông thoáng, chờ xác nhận an toàn.',
+      desc: 'Tín hiệu MQ2 đã giảm sau sự cố nguy hiểm. Van gas vẫn đóng, chờ xác nhận an toàn.',
     },
     FAULT: {
       label: 'LỖI CẢM BIẾN / HỆ THỐNG (FAULT)',
@@ -282,7 +233,7 @@ export function resolveEffectiveSystemState(params: {
     isStale: false,
     ageMs,
     statusLabelVi: info.label,
-    descriptionVi: info.desc,
+    descriptionVi: params.telemetry.air_quality === 'POOR' && params.telemetry.state === 'WARNING' ? `Chất lượng không khí kém: MQ135 mô phỏng ${params.telemetry.air_raw} ADC. Quạt đã bật.` : info.desc,
   };
 }
 
@@ -361,13 +312,15 @@ export function parseAndValidateTelemetry(
   }
 
   const validWindows: WindowServoState[] = ['OPEN', 'CLOSED', 'UNKNOWN'];
-  const windowState = typeof obj.window === 'string' && validWindows.includes(obj.window as WindowServoState)
-    ? (obj.window as WindowServoState)
+  const windowState = typeof (obj.valve ?? obj.window) === 'string' && validWindows.includes((obj.valve ?? obj.window) as WindowServoState)
+    ? ((obj.valve ?? obj.window) as WindowServoState)
     : null;
   if (!windowState) {
     errors.push(`Trường window không hợp lệ. Phải thuộc: ${validWindows.join(', ')}.`);
   }
 
+  if (obj.air_raw !== undefined && (typeof obj.air_raw !== 'number' || !Number.isFinite(obj.air_raw) || obj.air_raw < 0 || obj.air_raw > 4095)) errors.push('air_raw must be ADC 0–4095');
+  if (obj.fan !== undefined && typeof obj.fan !== 'boolean') errors.push('fan must be boolean');
   const sensorFault = typeof obj.sensor_fault === 'boolean' ? obj.sensor_fault : false;
 
   if (errors.length > 0) {
@@ -407,6 +360,11 @@ export function parseAndValidateTelemetry(
     isStaleTimestamp,
     data: {
       device_id: deviceId,
+      air_raw: typeof obj.air_raw === 'number' ? obj.air_raw : undefined,
+      air_quality: obj.air_quality === 'POOR' || obj.air_quality === 'NORMAL' ? obj.air_quality : undefined,
+      fan: typeof obj.fan === 'boolean' ? obj.fan : undefined,
+      valve: windowState!,
+      valve_latched: typeof obj.valve_latched === 'boolean' ? obj.valve_latched : undefined,
       gas_raw: gasRaw,
       gas_filtered: gasFiltered,
       state: state!,
@@ -442,94 +400,52 @@ export function processTelemetryForAlerts(
   newlyCreatedAlert: AlertEvent | null;
   resolvedAlertIds: string[];
 } {
-  const updatedAlerts = existingAlerts.map((a) => ({ ...a }));
-  let newlyCreatedAlert: AlertEvent | null = null;
+  const alerts = existingAlerts.map(a => ({...a}));
+  const sameSource = (a: AlertEvent) => a.deviceId === telemetry.device_id && Boolean(a.isSimulation) === Boolean(telemetry.is_simulation);
   const resolvedAlertIds: string[] = [];
-
-  // 1. If telemetry is NORMAL, resolve all active (NEW or ACKNOWLEDGED) alerts
-  if (telemetry.state === 'NORMAL' && !telemetry.sensor_fault) {
-    for (const alert of updatedAlerts) {
-      if (alert.lifecycle !== 'RESOLVED') {
-        alert.lifecycle = 'RESOLVED';
-        alert.resolvedAt = now;
-        alert.updatedAt = now;
-        resolvedAlertIds.push(alert.id);
-      }
+  let newlyCreatedAlert: AlertEvent | null = null;
+  const resolve = (alert: AlertEvent) => {
+    alert.lifecycle = 'RESOLVED'; alert.resolvedAt = now; alert.updatedAt = now;
+    resolvedAlertIds.push(alert.id);
+  };
+  const upsert = (eventCode: string, severity: AlertSeverity, title: string, message: string) => {
+    const existing = alerts.find(a => sameSource(a) && a.eventCode === eventCode && a.lifecycle !== 'RESOLVED');
+    if (existing) {
+      existing.peakGasRaw = Math.max(existing.peakGasRaw, telemetry.gas_raw);
+      return;
     }
-    return { alerts: updatedAlerts, newlyCreatedAlert: null, resolvedAlertIds };
-  }
+    const event: AlertEvent = {
+      id: `evt-${now}-${Math.random().toString(36).slice(2,7)}`, eventCode, severity, title, message,
+      gasRawAtTrigger:telemetry.gas_raw, peakGasRaw:telemetry.gas_raw, stateAtTrigger:telemetry.state,
+      timestamp:now, updatedAt:now, acknowledgedAt:null, acknowledgedBy:null, resolvedAt:null,
+      read:false, lifecycle:'NEW', isSimulation:telemetry.is_simulation, deviceId:telemetry.device_id,
+    };
+    alerts.unshift(event); newlyCreatedAlert = event;
+  };
+  const airPoor = telemetry.air_quality === 'POOR';
+  const hadDanger = existingAlerts.some(a => sameSource(a) && a.eventCode === 'GAS_DANGER' && a.lifecycle !== 'RESOLVED');
 
-  // 2. Determine target severity for non-normal state
-  let targetSeverity: AlertSeverity | null = null;
-  let title = '';
-  let message = '';
-  let eventCode = '';
+  if (telemetry.state === 'NORMAL' && !telemetry.sensor_fault && !airPoor) {
+    for (const alert of alerts) if (sameSource(alert) && alert.lifecycle !== 'RESOLVED' && !['DEVICE_OFFLINE','DATA_STALE'].includes(alert.eventCode)) resolve(alert);
+    return {alerts,newlyCreatedAlert,resolvedAlertIds};
+  }
+  // MQ135 is independent of MQ2: poor air is still recorded during a gas alarm.
+  if (airPoor) upsert('AIR_POOR','WARNING','Chất lượng không khí kém (MQ135 mô phỏng)',`Tín hiệu MQ135 ${telemetry.air_raw} ADC. Trạng thái quạt theo telemetry.`);
+  else if (telemetry.air_quality === 'NORMAL') for (const alert of alerts) if (sameSource(alert) && alert.eventCode === 'AIR_POOR' && alert.lifecycle !== 'RESOLVED') resolve(alert);
 
   if (telemetry.state === 'FAULT' || telemetry.sensor_fault) {
-    targetSeverity = 'FAULT';
-    eventCode = 'SENSOR_FAULT';
-    title = 'Lỗi cảm biến khí gas MQ2 (Sensor Fault)';
-    message = `Phát hiện lỗi tín hiệu cảm biến MQ2 trên thiết bị ${telemetry.device_id} (ADC: ${telemetry.gas_raw}). Cần kiểm tra kết nối dây hoặc thay thế cảm biến.`;
+    upsert('SENSOR_FAULT','FAULT','Lỗi cảm biến MQ2',`Tín hiệu MQ2 ${telemetry.gas_raw} ADC. Cần kiểm tra cảm biến và dây nối.`);
   } else if (telemetry.state === 'DANGER') {
-    targetSeverity = 'CRITICAL';
-    eventCode = 'GAS_DANGER';
-    title = 'NGUY HIỂM: Phát hiện dấu hiệu rò rỉ khí gas!';
-    message = `Giá trị MQ2 đạt mức nguy hiểm (${telemetry.gas_raw} ADC). Còi báo động Buzzer đã bật, LED đỏ sáng và cửa sổ Servo đã tự động mở.`;
-  } else if (telemetry.state === 'WARNING') {
-    targetSeverity = 'WARNING';
-    eventCode = 'GAS_WARNING';
-    title = 'Cảnh báo sớm: Tín hiệu khí gas vượt ngưỡng WARNING';
-    message = `Giá trị MQ2 tăng lên ${telemetry.gas_raw} ADC (vượt ngưỡng cảnh báo). Hãy kiểm tra khu vực bếp và van bình gas.`;
-  }
-
-  if (!targetSeverity) {
-    // e.g. RECOVERY state keeps existing alerts open until NORMAL is reached
-    return { alerts: updatedAlerts, newlyCreatedAlert: null, resolvedAlertIds };
-  }
-
-  // 3. Check if there is already an unresolved alert with the same eventCode
-  const activeSameAlert = updatedAlerts.find(
-    (a) => a.lifecycle !== 'RESOLVED' && a.eventCode === eventCode && a.deviceId === telemetry.device_id
-  );
-
-  if (activeSameAlert) {
-    // Update peak ADC without spamming a new notification
-    if (telemetry.gas_raw > activeSameAlert.peakGasRaw) {
-      activeSameAlert.peakGasRaw = telemetry.gas_raw;
-      activeSameAlert.updatedAt = now;
+    if (hadDanger && (telemetry.valve ?? telemetry.window) === 'CLOSED') {
+      upsert('GAS_PERSISTENT','CRITICAL','Tín hiệu gas vẫn cao sau điều khiển đóng van',`MQ2 vẫn ${telemetry.gas_raw} ADC dù telemetry báo Servo đóng van. Không có cảm biến xác nhận vị trí cơ khí; cần tiếp tục xử lý sự cố.`);
     }
-    return { alerts: updatedAlerts, newlyCreatedAlert: null, resolvedAlertIds };
+    upsert('GAS_DANGER','CRITICAL','NGUY HIỂM: Dấu hiệu rò rỉ gas',`Tín hiệu MQ2 ${telemetry.gas_raw} ADC. Kiểm tra cảnh báo, van gas và quạt theo telemetry; đóng van không bảo đảm hết rò rỉ.`);
+  } else if (telemetry.state === 'RECOVERY') {
+    upsert('RECOVERY','INFO','Phục hồi sau sự cố; chờ reset cảnh báo',`Tín hiệu MQ2 ${telemetry.gas_raw} ADC. Van giữ trạng thái telemetry; reset cảnh báo không mở lại van.`);
+  } else if (telemetry.state === 'WARNING' && (Math.max(telemetry.gas_raw, telemetry.gas_filtered) >= DEFAULT_THRESHOLDS.warning || !airPoor)) {
+    upsert('GAS_WARNING','WARNING','Cảnh báo sớm: Tín hiệu MQ2 tăng',`Tín hiệu MQ2 ${telemetry.gas_raw} ADC. Cần kiểm tra khu vực bếp và bình gas.`);
   }
-
-  // 4. Create new alert event
-  const newAlert: AlertEvent = {
-    id: `evt-${now}-${Math.random().toString(36).slice(2, 7)}`,
-    eventCode,
-    severity: targetSeverity,
-    title,
-    message,
-    gasRawAtTrigger: telemetry.gas_raw,
-    peakGasRaw: telemetry.gas_raw,
-    stateAtTrigger: telemetry.state,
-    timestamp: telemetry.timestamp || now,
-    updatedAt: now,
-    acknowledgedAt: null,
-    acknowledgedBy: null,
-    resolvedAt: null,
-    read: false,
-    lifecycle: 'NEW',
-    isSimulation: telemetry.is_simulation,
-    deviceId: telemetry.device_id,
-  };
-
-  updatedAlerts.unshift(newAlert);
-  newlyCreatedAlert = newAlert;
-
-  return {
-    alerts: updatedAlerts,
-    newlyCreatedAlert,
-    resolvedAlertIds,
-  };
+  return {alerts,newlyCreatedAlert,resolvedAlertIds};
 }
 
 /**
@@ -572,7 +488,7 @@ export function validateSafetyCommand(
       allowed: false,
       status: 'REJECTED',
       code: 'UNSAFE_OVERRIDE_FORBIDDEN',
-      reasonVi: 'Từ chối lệnh: Hệ thống bảo vệ phần cứng GasCheck V2 nghiêm cấm đóng cửa sổ hoặc tắt còi cưỡng bức từ giao diện web.',
+      reasonVi: 'Từ chối lệnh: Hệ thống bảo vệ phần cứng GasCheck V2 không hỗ trợ ghi đè cơ cấu hoặc tắt còi cưỡng bức từ giao diện web.',
     };
   }
 
@@ -593,6 +509,10 @@ export function validateSafetyCommand(
     if (
       currentTelemetry.state !== 'RECOVERY' ||
       currentTelemetry.sensor_fault ||
+      currentTelemetry.air_quality === 'POOR' ||
+      (currentTelemetry.air_raw ?? 0) >= 2000 ||
+      gasForReset <= 25 ||
+      currentTelemetry.gas_raw >= safeResetLimit ||
       gasForReset >= safeResetLimit
     ) {
       return {
@@ -605,9 +525,9 @@ export function validateSafetyCommand(
 
     return {
       allowed: true,
-      status: 'ACK',
-      code: 'RESET_ACCEPTED',
-      reasonVi: 'ESP32 đã xác nhận (ACK) lệnh REQUEST_RESET: Nồng độ khí đã an toàn, đóng cửa sổ Servo và đưa hệ thống về NORMAL.',
+      status: 'PENDING',
+      code: 'VALIDATED',
+      reasonVi: 'Lệnh REQUEST_RESET hợp lệ; đang chờ phản hồi MQTT thực tế từ ESP32.',
     };
   }
 
@@ -622,16 +542,16 @@ export function validateSafetyCommand(
     }
     return {
       allowed: true,
-      status: 'ACK',
-      code: 'TEST_ALARM_ACK',
-      reasonVi: 'ESP32 đã xác nhận (ACK) lệnh TEST_ALARM: Kích hoạt kiểm tra còi Buzzer và cụm đèn LED trong 3 giây.',
+      status: 'PENDING',
+      code: 'VALIDATED',
+      reasonVi: 'Lệnh TEST_ALARM hợp lệ; đang chờ phản hồi MQTT thực tế từ ESP32.',
     };
   }
 
   return {
     allowed: true,
-    status: 'ACK',
-    code: 'STATUS_SYNC_ACK',
-    reasonVi: 'ESP32 đã xác nhận (ACK) đồng bộ trạng thái thiết bị.',
+    status: 'PENDING',
+    code: 'VALIDATED',
+    reasonVi: 'Lệnh đồng bộ trạng thái hợp lệ; đang chờ phản hồi MQTT thực tế từ ESP32.',
   };
 }

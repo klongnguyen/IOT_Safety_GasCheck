@@ -17,8 +17,8 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
   esp32Health,
   effectiveState,
 }) => {
-  const isOffline = effectiveState === 'OFFLINE';
-  const activeLed = isOffline ? 'OFF' : telemetry?.led ?? 'OFF';
+  const isOffline = effectiveState === 'OFFLINE' || effectiveState === 'STALE';
+  const activeLed = isOffline ? 'UNKNOWN' : telemetry?.led ?? 'OFF';
   const buzzerActive = !isOffline && Boolean(telemetry?.buzzer);
   const windowState = isOffline ? 'UNKNOWN' : telemetry?.window ?? 'UNKNOWN';
   const servoAngle = isOffline ? null : telemetry?.servo_angle ?? (windowState === 'OPEN' ? 90 : 0);
@@ -32,7 +32,7 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
       {/* 1. LED Status Card */}
       <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between">
@@ -159,7 +159,7 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
                 : 'text-slate-500 dark:text-slate-400'
             }`}
           >
-            {isOffline ? 'OFFLINE' : buzzerActive ? 'ON · ĐANG HÚ' : 'OFF · IM LẶNG'}
+            {isOffline ? 'UNKNOWN' : buzzerActive ? 'ON · ĐANG HÚ' : 'OFF · IM LẶNG'}
           </span>
         </div>
 
@@ -167,7 +167,7 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
           <div className="flex items-center justify-between text-xs">
             <span className="text-slate-500 dark:text-slate-400">Kiểu phát âm thanh:</span>
             <span className="font-mono font-semibold text-slate-900 dark:text-white">
-              {!buzzerActive
+              {isOffline ? 'UNKNOWN' : !buzzerActive
                 ? 'NONE (Tắt)'
                 : effectiveState === 'DANGER'
                   ? 'CONTINUOUS (Liên tục khẩn cấp)'
@@ -185,11 +185,11 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
         </div>
 
         <div className="border-t border-slate-100 pt-2 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-          Không thể tắt cưỡng bức từ web khi nồng độ khí đang ở mức DANGER.
+          Không thể tắt cưỡng bức từ web khi tín hiệu MQ2 đang ở mức DANGER.
         </div>
       </div>
 
-      {/* 3. Window Servo Card */}
+      {/* 3. Gas valve command */}
       <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -204,10 +204,10 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
             </div>
             <div className="min-w-0">
               <h4 className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                Cửa sổ Mô phỏng (Servo)
+                Van gas Mô phỏng (Servo)
               </h4>
               <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                Mở tự động để thoát khí khi DANGER
+                Tự động đóng khi MQ2 nguy hiểm
               </p>
             </div>
           </div>
@@ -226,62 +226,16 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
           </span>
         </div>
 
-        {/* Visual SVG Window Illustration */}
+        {/* Simulated valve illustration */}
         <div className="my-3 flex items-center gap-4 rounded-lg border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
           <svg
             viewBox="0 0 88 64"
             className="h-14 w-20 shrink-0"
-            aria-label={`Minh họa cửa sổ đang ${windowState === 'OPEN' ? 'mở' : 'đóng'}`}
+            aria-label={`Minh họa van gas đang ${windowState === 'OPEN' ? 'mở' : 'đóng'}`}
           >
-            {/* Outer Window Frame */}
-            <rect
-              x="8"
-              y="6"
-              width="64"
-              height="52"
-              rx="4"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
-              className="text-slate-400 dark:text-slate-500"
-            />
-            {/* Center Mullion */}
-            <line
-              x1="40"
-              y1="6"
-              x2="40"
-              y2="58"
-              stroke="currentColor"
-              strokeWidth="2"
-              className="text-slate-300 dark:text-slate-600"
-            />
-            {/* Window Casement Leaf */}
-            {windowState === 'OPEN' ? (
-              <>
-                <polygon
-                  points="40,8 78,18 78,48 40,56"
-                  className="fill-cyan-500/25 stroke-cyan-600 dark:stroke-cyan-400"
-                  strokeWidth="2.5"
-                />
-                {/* Airflow arrows */}
-                <path
-                  d="M 16 24 Q 28 20 36 24 M 16 38 Q 28 34 36 38"
-                  fill="none"
-                  stroke="#0891b2"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                />
-              </>
-            ) : (
-              <rect
-                x="42"
-                y="9"
-                width="27"
-                height="46"
-                className="fill-slate-200/70 stroke-slate-500 dark:fill-slate-700/60 dark:stroke-slate-400"
-                strokeWidth="2"
-              />
-            )}
+            <path d="M8 32 H80" stroke="#d99b29" strokeWidth="12" />
+            <circle cx="44" cy="32" r="12" fill="#d99b29" />
+            <path d={windowState === 'OPEN' ? 'M24 32 H64' : 'M44 12 V52'} stroke="#dc2626" strokeWidth="7" strokeLinecap="round" />
           </svg>
 
           <div className="flex-1 space-y-1 text-xs">
@@ -294,17 +248,22 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
             <div className="flex items-center justify-between">
               <span className="text-slate-500 dark:text-slate-400">Cơ cấu chấp hành:</span>
               <span className="font-medium text-slate-800 dark:text-slate-200">
-                Cửa sổ thông gió
+                Van gas LPG mô phỏng
               </span>
             </div>
           </div>
         </div>
 
         <div className="border-t border-slate-100 pt-2 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-          Servo chỉ mô phỏng mở cửa sổ thông thoáng, không điều khiển van gas.
+          Lệnh Servo: 90° mở / 0° đóng; không có phản hồi vị trí cơ khí. Sau sự cố, reset không mở van.
         </div>
       </div>
 
+      <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center justify-between"><h4 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white"><svg viewBox="0 0 40 40" className={`h-9 w-9 text-cyan-600 ${!isOffline&&telemetry?.fan?'motion-safe:animate-spin':''}`} aria-hidden="true"><circle cx="20" cy="20" r="3" fill="currentColor"/>{[0,90,180,270].map(angle=><path key={angle} d="M20 17 Q7 0 8 15 Q9 23 20 20" fill="currentColor" transform={`rotate(${angle} 20 20)`}/>)}</svg>Quạt thông gió</h4><span className="font-mono text-xs font-bold">{isOffline||telemetry?.fan===undefined?'UNKNOWN':telemetry.fan?'ON':'OFF'}</span></div>
+        <p className="my-4 text-sm text-slate-600 dark:text-slate-300">Tự động bật khi có cảnh báo gas hoặc không khí kém.</p>
+        <p className="border-t border-slate-100 pt-2 text-xs text-slate-500 dark:border-slate-800">GPIO19 · Điều khiển tự động. LED xanh dương trong Wokwi đại diện cho quạt.</p>
+      </div>
       {/* 4. ESP32 Health Card */}
       <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between">
@@ -355,7 +314,7 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
           <div>
             <span className="text-slate-500 dark:text-slate-400">Địa chỉ IP:</span>
             <p className="mt-0.5 font-mono font-medium text-slate-800 dark:text-slate-200 tabular-nums">
-              {esp32Health.ipAddress ?? 'Chưa kết nối'}
+              {esp32Health.ipAddress ?? 'N/A'}
             </p>
           </div>
           <div>

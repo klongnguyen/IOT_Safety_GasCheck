@@ -13,6 +13,7 @@ private:
   PubSubClient client;
   GasStateManager& stateMgr;
 
+  bool wasMqttConnected = false;
   unsigned long lastReconnectAttempt;
   unsigned long lastTelemetryPublish;
   unsigned long lastStatusHeartbeat;
@@ -26,10 +27,13 @@ public:
     lastStatusHeartbeat(0) {}
 
   void init() {
-    Serial.println("\n[NETWORK] Khoi tao ket noi Wi-Fi va MQTT...");
+    Serial.println("[NETWORK] Starting Wi-Fi and MQTT...");
     WiFi.mode(WIFI_STA);
     WiFi.begin(DEFAULT_WIFI_SSID, DEFAULT_WIFI_PASS);
 
+    client.setBufferSize(768);
+    client.setSocketTimeout(MQTT_SOCKET_TIMEOUT_SEC);
+    client.setKeepAlive(MQTT_KEEPALIVE_SEC);
     client.setServer(MQTT_BROKER_HOST, MQTT_BROKER_PORT);
     // Callback must be bound via static or lambda wrapper in main
   }
@@ -40,11 +44,17 @@ public:
 
   // Non-blocking loop for maintaining Wi-Fi and MQTT connection
   void loop(unsigned long currentMillis, int filteredADC) {
+    // Report a transition once, including the real MQTT error code.
+    if (wasMqttConnected && !client.connected()) {
+      Serial.printf("[MQTT] LOST at %lus | rc=%d | WiFi=%d (-3=TCP lost, -4=timeout)\r\n",
+                    millis()/1000, client.state(), (int)WiFi.status());
+      wasMqttConnected = false;
+    }
     // 1. Check Wi-Fi Status
     if (WiFi.status() != WL_CONNECTED) {
       if (currentMillis - lastReconnectAttempt >= MQTT_RECONNECT_INTERVAL_MS) {
         lastReconnectAttempt = currentMillis;
-        Serial.printf("[WIFI] Dang ket noi Wi-Fi '%s'...\n", DEFAULT_WIFI_SSID);
+        Serial.printf("[WIFI] Dang ket noi Wi-Fi '%s'...\r\n", DEFAULT_WIFI_SSID);
         WiFi.reconnect();
       }
       return; // Do not attempt MQTT if Wi-Fi is not connected
@@ -55,6 +65,8 @@ public:
       if (currentMillis - lastReconnectAttempt >= MQTT_RECONNECT_INTERVAL_MS) {
         lastReconnectAttempt = currentMillis;
         reconnectMqtt();
+        // DNS/TCP may take longer than the backoff; do not retry immediately.
+        lastReconnectAttempt = millis();
       }
     } else {
       client.loop(); // Process incoming MQTT packets
@@ -68,7 +80,7 @@ public:
   }
 
   void reconnectMqtt() {
-    Serial.printf("[MQTT] Dang ket noi toi Broker %s:%d...\n", MQTT_BROKER_HOST, MQTT_BROKER_PORT);
+    Serial.printf("[MQTT] Dang ket noi toi Broker %s:%d...\r\n", MQTT_BROKER_HOST, MQTT_BROKER_PORT);
     
     // LWT Payload
     const char* lwtTopic = TOPIC_STATUS;
@@ -76,6 +88,7 @@ public:
     
     String clientId = String(DEVICE_ID) + "-" + String(random(0xffff), HEX);
     if (client.connect(clientId.c_str(), lwtTopic, 1, true, lwtPayload)) {
+      wasMqttConnected = true;
       Serial.println("[MQTT] Ket noi thanh cong! Client ID: " + clientId);
 
       // Publish Online Status
@@ -83,9 +96,9 @@ public:
 
       // Subscribe to command topic
       client.subscribe(TOPIC_CMD);
-      Serial.printf("[MQTT] Da subscribe topic dieu khien: %s\n", TOPIC_CMD);
+      Serial.printf("[MQTT] Da subscribe topic dieu khien: %s\r\n", TOPIC_CMD);
     } else {
-      Serial.printf("[MQTT] Ket noi that bai, rc=%d. Se thu lai sau 5s.\n", client.state());
+      Serial.printf("[MQTT] Ket noi that bai, rc=%d. Se thu lai sau 5s.\r\n", client.state());
     }
   }
 
@@ -100,24 +113,31 @@ public:
       doc["device_id"] = DEVICE_ID;
       doc["gas_raw"] = rawADC;
       doc["gas_filtered"] = filteredADC;
+      stateMgr.lock();
       doc["state"] = stateToString(stateMgr.getState());
       doc["led"] = stateMgr.getLedColor();
       doc["buzzer"] = stateMgr.isBuzzerActive();
-      doc["window"] = stateMgr.getWindowStatus();
+      doc["window"] = stateMgr.getValveStatus(); // Legacy alias, now valve status
+      doc["valve"] = stateMgr.getValveStatus();
+      doc["servo_angle"] = stateMgr.isValveLatched() ? 0 : 90;
+      doc["valve_latched"] = stateMgr.isValveLatched();
+      doc["fan"] = stateMgr.isFanActive();
+      doc["air_raw"] = stateMgr.getAirRaw();
+      doc["air_quality"] = stateMgr.isAirPoor() ? "POOR" : "NORMAL";
       doc["sensor_fault"] = (stateMgr.getState() == STATE_FAULT);
+      stateMgr.unlock();
       doc["uptime_sec"] = currentMillis / 1000;
 
-      char buffer[256];
-      serializeJson(doc, buffer);
+      char buffer[640];
+      serializeJson(doc, buffer, sizeof(buffer));
       client.publish(TOPIC_TELEMETRY, buffer);
       
-      // Also log locally to Serial
-      Serial.printf("[MQTT-UPLINK] Telemetry -> %s\n", buffer);
+      // Telemetry JSON is sent to MQTT only; keep Serial readable.
     }
   }
 
   // Publish state change event immediately
-  void publishEvent(const char* eventType, const char* fromState, const char* toState, int filteredADC) {
+  void publishEvent(const char* eventType, const char* fromState, const char* toState, int filteredADC, int airRaw, bool airPoor, bool fan, bool valveClosed, unsigned long eventTime) {
     if (!client.connected()) return;
 
     JsonDocument doc;
@@ -126,12 +146,16 @@ public:
     doc["from_state"] = fromState;
     doc["to_state"] = toState;
     doc["gas_filtered"] = filteredADC;
-    doc["timestamp_ms"] = millis();
+    doc["air_raw"] = airRaw;
+    doc["air_quality"] = airPoor ? "POOR" : "NORMAL";
+    doc["valve"] = (valveClosed ? "CLOSED" : "OPEN");
+    doc["fan"] = fan;
+    doc["timestamp_ms"] = eventTime;
 
-    char buffer[256];
-    serializeJson(doc, buffer);
-    client.publish(TOPIC_EVENT, buffer, true); // Retain alert event if needed
-    Serial.printf("[MQTT-EVENT] Event -> %s\n", buffer);
+    char buffer[640];
+    serializeJson(doc, buffer, sizeof(buffer));
+    client.publish(TOPIC_EVENT, buffer, false); // Do not replay old emergency transitions on subscribe
+    // The local loop already logs the state transition.
   }
 
   // Publish device lifecycle status
@@ -145,33 +169,36 @@ public:
     doc["rssi"] = WiFi.RSSI();
     doc["uptime_sec"] = millis() / 1000;
 
-    char buffer[256];
-    serializeJson(doc, buffer);
+    char buffer[640];
+    serializeJson(doc, buffer, sizeof(buffer));
     client.publish(TOPIC_STATUS, buffer, true);
   }
 
   // Process incoming downlink command from Node-RED or MQTTX
   void handleCommand(char* topic, byte* payload, unsigned int length, int currentGas) {
-    Serial.printf("[MQTT-DOWNLINK] Nhan lenh tu topic: %s (do dai: %u bytes)\n", topic, length);
+
     
     char jsonStr[length + 1];
     memcpy(jsonStr, payload, length);
     jsonStr[length] = '\0';
-    Serial.printf("[MQTT-DOWNLINK] Noi dung raw: %s\n", jsonStr);
+
 
     JsonDocument doc;
     DeserializationError error = deserializeJson(doc, jsonStr);
     if (error) {
-      Serial.printf("[MQTT-DOWNLINK] Loi parse JSON: %s\n", error.c_str());
+      Serial.printf("[MQTT-DOWNLINK] Loi parse JSON: %s\r\n", error.c_str());
       return;
     }
 
     const char* cmd = doc["cmd"] | "";
+    Serial.printf("[COMMAND] %.32s\r\n", cmd);
 
     // 1. Command: REQUEST_RESET
     if (strcmp(cmd, "REQUEST_RESET") == 0) {
       Serial.println("[SAFETY-INTERLOCK] Dang kiem tra dieu kien an toan de RESET...");
+      stateMgr.lock();
       bool resetOk = stateMgr.attemptReset(currentGas);
+      stateMgr.unlock();
 
       JsonDocument resp;
       resp["device_id"] = DEVICE_ID;
@@ -179,7 +206,7 @@ public:
 
       if (resetOk) {
         resp["result"] = "ACCEPTED";
-        resp["message"] = "He thong an toan, da reset ve NORMAL va dong cua so.";
+        resp["message"] = "He thong an toan, da reset canh bao; van gas van giu dong.";
         resp["state"] = "NORMAL";
         Serial.println("[SAFETY-INTERLOCK] => DONG Y: Reset thanh cong!");
       } else {
@@ -198,7 +225,9 @@ public:
     // 2. Command: TEST_ALARM
     else if (strcmp(cmd, "TEST_ALARM") == 0) {
       Serial.println("[COMMAND] Kich hoat TEST ALARM trong 2 giay...");
+      stateMgr.lock();
       stateMgr.startTestAlarm(2000);
+      stateMgr.unlock();
 
       JsonDocument resp;
       resp["device_id"] = DEVICE_ID;
@@ -219,7 +248,7 @@ public:
       serializeJson(resp, respBuf);
       client.publish(TOPIC_EVENT, respBuf);
     } else {
-      Serial.printf("[COMMAND] Lenh khong xac dinh: '%s'\n", cmd);
+      Serial.printf("[COMMAND] Lenh khong xac dinh: '%s'\r\n", cmd);
     }
   }
 

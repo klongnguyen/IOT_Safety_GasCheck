@@ -50,7 +50,7 @@ interface SignalPulse {
   curve: THREE.CatmullRomCurve3;
   t: number;
   speed: number;
-  kind: 'sensor' | 'servo' | 'buzzer' | 'led' | 'power';
+  kind: 'sensor' | 'air_sensor' | 'servo' | 'fan' | 'buzzer' | 'led' | 'power';
 }
 
 export class GasCheckScene3D {
@@ -81,7 +81,8 @@ export class GasCheckScene3D {
 
   // Camera transition state
   private cameraLerpActive = false;
-  private targetCameraPos = new THREE.Vector3(6.4, 5.4, 6.8);
+  private activeCameraPreset: CameraPresetId | null = 'overview';
+  private targetCameraPos = new THREE.Vector3(8.0, 6.8, 8.5);
   private targetControlsLookAt = new THREE.Vector3(0, 0.9, 0.1);
 
   // Scene dynamic elements
@@ -93,12 +94,9 @@ export class GasCheckScene3D {
   private ledPointLight!: THREE.PointLight;
 
   // Animated hardware refs
-  private windowPivot!: THREE.Group;
-  private windowSashPin!: THREE.Object3D;
+  private fanRotor = new THREE.Group();
   private servoHornPivot!: THREE.Group;
-  private servoHornTip!: THREE.Object3D;
-  private linkageRod!: THREE.Mesh;
-  private currentWindowAngleDeg = 0;
+  private currentValveAngleDeg = 90;
 
   private gasValveWheel!: THREE.Group;
   private mq2HeaterMat!: THREE.MeshStandardMaterial;
@@ -160,8 +158,8 @@ export class GasCheckScene3D {
     const width = Math.max(container.clientWidth, 300);
     const height = Math.max(container.clientHeight, 260);
 
-    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 60);
-    this.camera.position.set(6.4, 5.4, 6.8);
+    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
+    this.camera.position.set(8.0, 6.8, 8.5).multiplyScalar(Math.max(1, 1.3 / this.camera.aspect));
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -182,13 +180,14 @@ export class GasCheckScene3D {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.07;
     this.controls.minDistance = 2.6;
-    this.controls.maxDistance = 15.5;
+    this.controls.maxDistance = 48;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.04;
     this.controls.autoRotate = initialState.autoRotate;
     this.controls.autoRotateSpeed = 0.65;
 
     this.controls.addEventListener('start', () => {
       this.cameraLerpActive = false;
+      this.activeCameraPreset = null;
     });
 
     // Build scene components
@@ -197,7 +196,7 @@ export class GasCheckScene3D {
     this.buildKitchenStove();
     this.buildGasCylinder();
     this.buildMq2Sensor();
-    this.buildWindowAndServo();
+    this.buildValveAndVentilation();
     this.buildControlConsole();
     this.buildWiringAndPulses();
     this.buildGasParticles();
@@ -241,7 +240,9 @@ export class GasCheckScene3D {
   public setCameraPreset(presetId: CameraPresetId): void {
     const preset = CAMERA_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
+    this.activeCameraPreset = presetId;
     this.targetCameraPos.set(...preset.position);
+    if (presetId === 'overview') this.targetCameraPos.multiplyScalar(Math.max(1, 1.3 / this.camera.aspect));
     this.targetControlsLookAt.set(...preset.target);
     this.cameraLerpActive = true;
   }
@@ -249,6 +250,7 @@ export class GasCheckScene3D {
   public focusComponent(id: TwinComponentId): void {
     const group = this.componentGroups.get(id);
     if (!group) return;
+    this.activeCameraPreset = null;
     const box = new THREE.Box3().setFromObject(group);
     const center = new THREE.Vector3();
     box.getCenter(center);
@@ -257,7 +259,9 @@ export class GasCheckScene3D {
       gas_cylinder: new THREE.Vector3(2.4, 1.8, 2.7),
       stove: new THREE.Vector3(2.2, 2.0, 2.9),
       mq2_sensor: new THREE.Vector3(1.6, 1.25, 2.1),
-      window_servo: new THREE.Vector3(1.3, 0.85, 3.1),
+      valve_servo: new THREE.Vector3(1.4, 1.0, 2.4),
+      mq135_sensor: new THREE.Vector3(1.1, 1.0, 1.7),
+      ventilation_fan: new THREE.Vector3(1.6, 0.8, 2.8),
       esp32_board: new THREE.Vector3(0.4, 1.9, 2.5),
       led_triad: new THREE.Vector3(0.5, 1.5, 2.1),
       buzzer: new THREE.Vector3(0.7, 1.5, 2.1),
@@ -403,9 +407,9 @@ export class GasCheckScene3D {
     ctx.textAlign = 'left';
     ctx.fillText('1. MQ2 GPIO34: Giám sát liên tục 0-4095 ADC', 26, 122);
     ctx.fillText('2. WARNING ≥ 1500: LED Vàng + Buzzer ngắt quãng', 26, 166);
-    ctx.fillText('3. DANGER ≥ 2500: LED Đỏ + Còi hú + Mở cửa 90°', 26, 210);
+    ctx.fillText('3. DANGER ≥ 2500: LED Đỏ + Còi hú + Đóng van 0° + Quạt', 26, 210);
     ctx.fillStyle = '#dc2626';
-    ctx.fillText('4. Khóa an toàn: Không ép đóng cửa khi DANGER', 26, 256);
+    ctx.fillText('4. Khóa an toàn: Không tự mở van sau sự cố', 26, 256);
 
     ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 6;
@@ -560,7 +564,7 @@ export class GasCheckScene3D {
     divider.position.set(0, 0.055, 1.0);
     this.scene.add(divider);
 
-    // Cutaway Kitchen Walls (with real window cutout on back wall)
+    // Cutaway Kitchen Walls (with ventilation opening on back wall)
     const wallMat = new THREE.MeshStandardMaterial({
       color: 0xf8fafc,
       roughness: 0.82,
@@ -578,11 +582,11 @@ export class GasCheckScene3D {
       this.wallMeshes.push(m);
     };
 
-    // Back wall z = -2.55, total x: -3.55..3.55, window opening x: 0.05..2.25, y: 1.25..2.65
-    addWallSeg(3.6, 3.15, 0.18, -1.75, 1.575, -2.55); // Left of window
-    addWallSeg(1.3, 3.15, 0.18, 2.9, 1.575, -2.55);   // Right of window
-    addWallSeg(2.2, 1.25, 0.18, 1.15, 0.625, -2.55);  // Below window
-    addWallSeg(2.2, 0.5, 0.18, 1.15, 2.9, -2.55);     // Above window
+    // Back wall z = -2.55, total x: -3.55..3.55, ventilation opening x: 0.05..2.25, y: 1.25..2.65
+    addWallSeg(3.6, 3.15, 0.18, -1.75, 1.575, -2.55); // Left of ventilation opening
+    addWallSeg(1.3, 3.15, 0.18, 2.9, 1.575, -2.55);   // Right of ventilation opening
+    addWallSeg(2.2, 1.25, 0.18, 1.15, 0.625, -2.55);  // Below ventilation opening
+    addWallSeg(2.2, 0.5, 0.18, 1.15, 2.9, -2.55);     // Above ventilation opening
 
     // Left wall x = -3.55, z: -2.64..1.02
     addWallSeg(0.18, 3.15, 3.66, -3.55, 1.575, -0.81);
@@ -792,10 +796,10 @@ export class GasCheckScene3D {
 
     // Flexible Orange LPG Gas Hose from cylinder regulator to stove back
     const hoseCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0.24, 1.24, -0.08),
-      new THREE.Vector3(0.46, 1.12, -0.45),
-      new THREE.Vector3(0.55, 0.92, -1.15),
-      new THREE.Vector3(0.75, 1.15, -1.78),
+      new THREE.Vector3(0.60, 1.24, -0.08),
+      new THREE.Vector3(0.72, 1.20, -0.45),
+      new THREE.Vector3(0.42, 1.20, -0.92),
+      new THREE.Vector3(0.225, 1.235, -1.46),
     ]);
     const hoseMesh = new THREE.Mesh(
       new THREE.TubeGeometry(hoseCurve, 32, 0.032, 10, false),
@@ -803,6 +807,11 @@ export class GasCheckScene3D {
     );
     hoseMesh.castShadow = true;
     group.add(hoseMesh);
+
+    const stoveFitting = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.14, 14), brassMat);
+    stoveFitting.rotation.z = Math.PI / 2;
+    stoveFitting.position.set(0.225, 1.235, -1.46);
+    group.add(stoveFitting);
 
     this.registerInteractiveGroup('gas_cylinder', group, new THREE.Vector3(0, 1.65, 0));
   }
@@ -928,144 +937,112 @@ export class GasCheckScene3D {
     this.registerInteractiveGroup('mq2_sensor', group, new THREE.Vector3(0, 1.56, 0.1));
   }
 
-  private buildWindowAndServo(): void {
-    const group = new THREE.Group();
-    group.position.set(1.15, 1.95, -2.55);
-
-    const frameMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      roughness: 0.35,
-      metalness: 0.45,
-    });
-
-    // Outer Window Frame (fits opening width 2.2, height 1.4)
-    const topBar = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.1, 0.24), frameMat);
-    topBar.position.set(0, 0.68, 0);
-    const botBar = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.11, 0.28), frameMat);
-    botBar.position.set(0, -0.68, 0.02);
-    const leftBar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.44, 0.24), frameMat);
-    leftBar.position.set(-1.08, 0, 0);
-    const rightBar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.44, 0.24), frameMat);
-    rightBar.position.set(1.08, 0, 0);
-    group.add(topBar, botBar, leftBar, rightBar);
-
-    // Mechanical Travel-Stop Bracket (documented in KienTrucVatLy_GasCheck_V2.md)
-    const stopTab = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.14, 0.1),
-      new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4, metalness: 0.4 })
-    );
-    stopTab.position.set(0.98, 0.52, 0.14);
-    group.add(stopTab);
-
-    // Hinged Window Sash Pivot (left hinge at x = -1.02)
-    this.windowPivot = new THREE.Group();
-    this.windowPivot.position.set(-1.02, 0, 0.02);
-    group.add(this.windowPivot);
-
-    const sashMat = new THREE.MeshStandardMaterial({
-      color: 0xf1f5f9,
-      roughness: 0.32,
-      metalness: 0.25,
-    });
-    // Sash perimeter bars (width = 2.04, centered at x = +1.02 from pivot)
-    const sashTop = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.08, 0.08), sashMat);
-    sashTop.position.set(1.02, 0.58, 0);
-    const sashBot = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.08, 0.08), sashMat);
-    sashBot.position.set(1.02, -0.58, 0);
-    const sashLeft = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.24, 0.08), sashMat);
-    sashLeft.position.set(0.04, 0, 0);
-    const sashRight = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.24, 0.08), sashMat);
-    sashRight.position.set(2.0, 0, 0);
-    const sashMullion = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.14, 0.06), sashMat);
-    sashMullion.position.set(1.02, 0, 0);
-
-    // Translucent Tinted Glass Pane
-    const glass = new THREE.Mesh(
-      new THREE.BoxGeometry(1.94, 1.12, 0.025),
-      new THREE.MeshPhysicalMaterial({
-        color: 0xbae6fd,
-        transparent: true,
-        opacity: 0.38,
-        roughness: 0.08,
-        metalness: 0.1,
-        transmission: 0.3,
-      })
-    );
-    glass.position.set(1.02, 0, 0);
-
-    // Window Handle
-    const handle = new THREE.Mesh(
-      new THREE.BoxGeometry(0.04, 0.22, 0.08),
-      new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.85, roughness: 0.2 })
-    );
-    handle.position.set(1.94, 0, 0.06);
-
-    // Clevis Pin on Sash for Servo Linkage Rod
-    const clevis = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.03, 0.03, 0.09, 12),
-      new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8, roughness: 0.25 })
-    );
-    clevis.position.set(0.55, 0.56, 0.08);
-    this.windowSashPin = new THREE.Object3D();
-    this.windowSashPin.position.set(0.55, 0.56, 0.08);
-
-    this.windowPivot.add(
-      sashTop,
-      sashBot,
-      sashLeft,
-      sashRight,
-      sashMullion,
-      glass,
-      handle,
-      clevis,
-      this.windowSashPin
-    );
-
-    // SG90 Micro Servo Motor mounted at top-left interior bracket
-    const servoMount = new THREE.Group();
-    servoMount.position.set(-1.12, 0.56, 0.24);
-    group.add(servoMount);
-
-    const sg90Blue = new THREE.MeshStandardMaterial({
-      color: 0x0284c7,
-      roughness: 0.3,
-      metalness: 0.15,
-      transparent: true,
-      opacity: 0.92,
-    });
-    const servoBody = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.14), sg90Blue);
-    servoBody.castShadow = true;
-    servoMount.add(servoBody);
-
-    const servoEars = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 0.14), sg90Blue);
-    servoEars.position.set(0, 0.04, 0);
-    servoMount.add(servoEars);
-
-    const servoGearCap = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.08, 16), sg90Blue);
-    servoGearCap.position.set(0.05, 0.14, 0);
-    servoMount.add(servoGearCap);
-
-    // Rotating White SG90 Servo Horn
+  private buildValveAndVentilation(): void {
+    // Inline valve is attached to the cylinder regulator and orange stove hose.
+    const valve = new THREE.Group();
+    valve.position.set(-2.26, 1.24, 0.10);
+    const brass = new THREE.MeshStandardMaterial({ color: 0xd99b29, metalness: 0.65, roughness: 0.35 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.75, roughness: 0.3 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.48, 20), brass);
+    body.rotation.z = Math.PI / 2;
+    valve.add(body);
+    for (const x of [-0.20, 0.20]) {
+      const coupling = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.09, 6), brass);
+      coupling.rotation.z = Math.PI / 2;
+      coupling.position.x = x;
+      valve.add(coupling);
+    }
+    const spindle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.28, 14), brass);
+    spindle.position.y = 0.14;
+    valve.add(spindle);
+    // Mounting bracket carries the servo above the spindle; its shaft is coupled to the valve.
+    for (const x of [-0.18, 0.18]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.36, 0.05), steel);
+      post.position.set(x, 0.20, -0.10);
+      valve.add(post);
+    }
+    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.035, 0.28), steel);
+    bracket.position.y = 0.37;
+    valve.add(bracket);
+    const servoCase = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.28, 0.23), new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.3, metalness: 0.15 }));
+    servoCase.position.y = 0.51;
+    valve.add(servoCase);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.14, 14), steel);
+    shaft.position.y = 0.30;
+    valve.add(shaft);
     this.servoHornPivot = new THREE.Group();
-    this.servoHornPivot.position.set(0.05, 0.19, 0);
-    servoMount.add(this.servoHornPivot);
+    this.servoHornPivot.position.y = 0.22;
+    const lever = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.045, 0.07), new THREE.MeshStandardMaterial({ color: 0xdc2626 }));
+    this.servoHornPivot.add(lever);
+    valve.add(this.servoHornPivot);
+    this.registerInteractiveGroup('valve_servo', valve, new THREE.Vector3(0, 0.85, 0));
 
-    const hornMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
-    const hornHub = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.03, 14), hornMat);
-    const hornArm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.025, 0.055), hornMat);
-    hornArm.position.set(0.12, 0, 0);
-    this.servoHornTip = new THREE.Object3D();
-    this.servoHornTip.position.set(0.23, 0, 0);
-    this.servoHornPivot.add(hornHub, hornArm, this.servoHornTip);
+    // Wall mounted ventilation fan, with an open frame and a distinct rotor.
+    const fan = new THREE.Group();
+    fan.position.set(1.15, 1.95, -2.40);
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.6, roughness: 0.3 });
+    for (const x of [-0.48, 0.48]) {
+      const side = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.06, 0.16), frameMat);
+      side.position.x = x;
+      fan.add(side);
+    }
+    for (const y of [-0.48, 0.48]) {
+      const side = new THREE.Mesh(new THREE.BoxGeometry(0.90, 0.10, 0.16), frameMat);
+      side.position.y = y;
+      fan.add(side);
+    }
+    const guard = new THREE.Mesh(new THREE.TorusGeometry(0.40, 0.025, 10, 36), frameMat);
+    guard.position.z = 0.08;
+    fan.add(guard);
+    this.fanRotor.position.set(0, 0, 0.02);
+    for (let i = 0; i < 4; i++) {
+      const arm = new THREE.Group();
+      arm.rotation.z = i * Math.PI / 2;
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.15, 0.055), new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.35, roughness: 0.3 }));
+      blade.position.x = 0.21;
+      blade.rotation.z = 0.2;
+      arm.add(blade);
+      this.fanRotor.add(arm);
+    }
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.12, 20), frameMat);
+    hub.rotation.x = Math.PI / 2;
+    this.fanRotor.add(hub);
+    fan.add(this.fanRotor);
+    this.registerInteractiveGroup('ventilation_fan', fan, new THREE.Vector3(0, 0.72, 0));
 
-    // Steel Linkage Rod (repositioned dynamically every frame in world coordinates)
-    this.linkageRod = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.014, 0.014, 1, 10),
-      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.2 })
-    );
-    this.scene.add(this.linkageRod);
-
-    this.registerInteractiveGroup('window_servo', group, new THREE.Vector3(0, 0.98, 0.2));
+    // MQ135 board: visible metal sensing can, grille, trim potentiometer and pins.
+    const sensor = new THREE.Group();
+    sensor.position.set(-0.60, 0.05, 0.65);
+    const pcb = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.06, 0.44), new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.6 }));
+    pcb.position.y = 0.09;
+    sensor.add(pcb);
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.23, 28), steel);
+    can.position.set(-0.10, 0.235, 0);
+    sensor.add(can);
+    const grille = new THREE.Mesh(new THREE.CylinderGeometry(0.133, 0.133, 0.012, 24), new THREE.MeshStandardMaterial({ color: 0x475569, wireframe: true }));
+    grille.position.set(-0.10, 0.357, 0);
+    sensor.add(grille);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.10, 0.14), new THREE.MeshStandardMaterial({ color: 0x2563eb }));
+    trim.position.set(0.18, 0.16, -0.07);
+    sensor.add(trim);
+    const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.027, 0.015, 12), brass);
+    screw.position.set(0.18, 0.217, -0.07);
+    sensor.add(screw);
+    for (let i = 0; i < 4; i++) {
+      const pin = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.035, 0.16), brass);
+      pin.position.set(-0.12 + i * 0.08, 0.10, 0.29);
+      sensor.add(pin);
+    }
+    const labelCanvas = document.createElement('canvas');
+    labelCanvas.width = 512; labelCanvas.height = 96;
+    const ctx = labelCanvas.getContext('2d')!;
+    ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, 512, 96);
+    ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 30px sans-serif';
+    ctx.fillText('MQ135 · GPIO35 · ADC', 16, 58);
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(labelCanvas) }));
+    label.position.set(0, 0.62, 0); label.scale.set(1.06, 0.20, 1);
+    sensor.add(label);
+    this.registerInteractiveGroup('mq135_sensor', sensor, new THREE.Vector3(0, 0.90, 0));
   }
 
   private buildControlConsole(): void {
@@ -1429,13 +1406,18 @@ export class GasCheckScene3D {
       [
         [-0.25, 0.14, 1.46],
         [-0.1, 0.09, 0.7],
-        [0.02, 0.08, -1.95],
-        [0.02, 1.4, -2.35],
-        [0.03, 2.5, -2.3],
+        [-1.50, 0.09, 0.65],
+        [-2.10, 0.72, 0.25],
+        [-2.26, 1.75, 0.10],
       ],
       0xf97316,
       'servo'
     );
+
+    // MQ135 ADC proxy -> ESP32 GPIO35; fan GPIO19 output -> wall fan.
+    addWire([[-0.60, 0.15, 0.94], [-0.83, 0.09, 1.18], [-0.72, 0.14, 1.46]], 0x2dd4bf, 'air_sensor', 0.014);
+    addWire([[0.02, 0.14, 1.46], [0.40, 0.09, 0.50], [1.72, 0.10, -2.25], [1.68, 1.95, -2.40]], 0x38bdf8, 'fan', 0.014);
+    addWire([[-2.48, 0.16, 1.56], [-2.95, 0.12, 0.80], [-2.80, 1.45, 0.12], [-2.43, 1.75, 0.10]], 0xef4444, 'power', 0.014);
 
     // Signal Wires: ESP32 GPIO25/26/27 -> LED Triad (Green, Amber, Red)
     addWire(
@@ -1589,9 +1571,11 @@ export class GasCheckScene3D {
   private updateOledCanvas(force: boolean): void {
     const t = this.state.telemetry;
     const eff = this.state.effectiveState;
+    const online = Boolean(t && this.state.esp32Online && eff !== 'OFFLINE' && eff !== 'STALE');
     const adc = t?.gas_raw ?? 0;
-    const angle = t?.servo_angle ?? (t?.window === 'OPEN' ? 90 : 0);
-    const key = `${eff}|${adc}|${angle}|${this.state.esp32Online}|${this.state.mqttConnected}|${this.state.testAlarmActive}`;
+    const valveState = t?.valve ?? t?.window;
+    const angle = t?.servo_angle ?? (valveState === 'OPEN' ? 90 : valveState === 'CLOSED' ? 0 : null);
+    const key = `${eff}|${adc}|${angle}|${this.state.esp32Online}|${this.state.mqttConnected}|${this.state.testAlarmActive}|${t?.air_raw}|${t?.fan}`;
     if (!force && key === this.lastOledKey) return;
     this.lastOledKey = key;
 
@@ -1620,11 +1604,11 @@ export class GasCheckScene3D {
     ctx.textAlign = 'left';
     ctx.fillText(`GASCHECK V2 · ${this.state.testAlarmActive ? 'TEST' : eff}`, 24, 45);
 
-    if (!this.state.esp32Online || eff === 'OFFLINE') {
+    if (!online) {
       ctx.fillStyle = '#94a3b8';
       ctx.font = 'bold 42px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('ESP32 OFFLINE', 256, 152);
+      ctx.fillText(eff === 'STALE' ? 'TELEMETRY STALE' : 'ESP32 OFFLINE', 256, 152);
       ctx.font = '22px "JetBrains Mono", monospace';
       ctx.fillText('NO TELEMETRY SIGNAL', 256, 200);
     } else {
@@ -1634,14 +1618,16 @@ export class GasCheckScene3D {
       ctx.fillText(`${adc} ADC`, 26, 134);
 
       ctx.fillStyle = '#38bdf8';
-      ctx.font = 'bold 26px "JetBrains Mono", monospace';
-      ctx.fillText(`WINDOW: ${t?.window ?? 'CLOSED'} (${angle}°)`, 26, 184);
+      ctx.font = 'bold 20px "JetBrains Mono", monospace';
+      ctx.fillText(`VALVE: ${valveState ?? 'UNKNOWN'} (${angle ?? '--'}°)`, 26, 181);
+      ctx.font = 'bold 17px "JetBrains Mono", monospace';
+      ctx.fillText(`MQ135: ${t?.air_raw ?? '--'} ADC ${t?.air_quality ?? 'UNKNOWN'}`, 26, 211);
 
       ctx.fillStyle = t?.buzzer ? '#f87171' : '#94a3b8';
       ctx.fillText(
-        `BUZ: ${t?.buzzer ? 'ON' : 'OFF'}   MQTT: ${this.state.mqttConnected ? 'OK' : 'ERR'}`,
+        `FAN: ${typeof t?.fan === 'boolean' ? t.fan ? 'ON' : 'OFF' : '?'}  BUZ: ${t?.buzzer ? 'ON' : 'OFF'} MQTT: ${this.state.mqttConnected ? 'OK' : 'ERR'}`,
         26,
-        224
+        237
       );
     }
 
@@ -1651,44 +1637,27 @@ export class GasCheckScene3D {
   private updateDynamicVisuals(dt: number, elapsed: number): void {
     const t = this.state.telemetry;
     const eff = this.state.effectiveState;
-    const online = this.state.esp32Online && eff !== 'OFFLINE';
+    const online = Boolean(t && this.state.esp32Online && eff !== 'OFFLINE' && eff !== 'STALE');
     const adc = online && t ? t.gas_raw : 0;
     const thresholds = this.state.thresholds;
 
-    // 1. Window + Servo SG90 smooth kinematics
+    // 1. Servo shaft and inline valve use the reported angle; no telemetry is synthesized.
     const targetAngleDeg = !online
-      ? 0
+      ? this.currentValveAngleDeg
       : t?.servo_angle !== null && t?.servo_angle !== undefined
         ? t.servo_angle
-        : t?.window === 'OPEN'
+        : (t?.valve ?? t?.window) === 'OPEN'
           ? 90
-          : 0;
+          : (t?.valve ?? t?.window) === 'CLOSED'
+            ? 0
+            : this.currentValveAngleDeg;
 
-    this.currentWindowAngleDeg += (targetAngleDeg - this.currentWindowAngleDeg) * Math.min(1, dt * 4.5);
-    const angleRatio = THREE.MathUtils.clamp(this.currentWindowAngleDeg / 90, 0, 1);
+    this.currentValveAngleDeg += (targetAngleDeg - this.currentValveAngleDeg) * Math.min(1, dt * 4.5);
+    const angleRatio = THREE.MathUtils.clamp(this.currentValveAngleDeg / 90, 0, 1);
 
-    // Casement swings outward (+Y rotation moves +X edge into -Z)
-    this.windowPivot.rotation.y = angleRatio * 1.12;
-    // Servo horn rotates smoothly 0 -> 90 deg
-    this.servoHornPivot.rotation.y = angleRatio * (Math.PI / 2);
-
-    // Update mechanical linkage rod connecting servoHornTip <-> windowSashPin
-    const pA = new THREE.Vector3();
-    const pB = new THREE.Vector3();
-    this.servoHornTip.getWorldPosition(pA);
-    this.windowSashPin.getWorldPosition(pB);
-    const dist = pA.distanceTo(pB);
-    this.linkageRod.position.copy(pA).add(pB).multiplyScalar(0.5);
-    this.linkageRod.scale.set(1, dist, 1);
-    this.linkageRod.quaternion.setFromUnitVectors(
-      new THREE.Vector3(0, 1, 0),
-      pB.clone().sub(pA).normalize()
-    );
-
-    // 2. Gas Cylinder Valve Rotation (spins open when gas > warning)
-    const leakActive = online && adc >= thresholds.warning && eff !== 'FAULT';
-    const targetWheelRot = leakActive ? Math.PI * 1.25 : 0;
-    this.gasValveWheel.rotation.y += (targetWheelRot - this.gasValveWheel.rotation.y) * Math.min(1, dt * 4);
+    if (online && t?.fan === true) this.fanRotor.rotation.z += dt * 12;
+    // At reported 90° OPEN, the lever aligns with the hose; 0° CLOSED is transverse.
+    this.servoHornPivot.rotation.y = (1 - angleRatio) * (Math.PI / 2);
 
     // 3. MQ2 Sensor Heater Glow & Detection Radar Ring
     this.mq2PwrLedMat.emissiveIntensity = online ? 1.8 : 0.05;
@@ -1812,7 +1781,7 @@ export class GasCheckScene3D {
         ? 0
         : THREE.MathUtils.clamp((adc - 1050) / 1850, 0, 1);
 
-    const windowOpenFactor = angleRatio;
+    const fanOnFactor = online && t?.fan ? 1 : 0;
     const gasColor = new THREE.Color(eff === 'DANGER' ? 0xef4444 : 0xf59e0b).lerp(
       new THREE.Color(0x84cc16),
       eff === 'DANGER' ? 0.25 : 0.4
@@ -1829,11 +1798,11 @@ export class GasCheckScene3D {
         this.resetGasParticle(p);
       }
 
-      // Drift toward MQ2; if window is OPEN, pull particles toward window opening (1.15, 1.95, -2.55)
-      if (windowOpenFactor > 0.25) {
-        p.pos.x += (p.vel.x + 0.68 * windowOpenFactor) * dt;
-        p.pos.y += (p.vel.y + 0.36 * windowOpenFactor) * dt;
-        p.pos.z += (p.vel.z - 0.95 * windowOpenFactor) * dt;
+      // Fan airflow is a visual effect only; it never changes sensor telemetry.
+      if (fanOnFactor > 0.25) {
+        p.pos.x += (p.vel.x + 0.68 * fanOnFactor) * dt;
+        p.pos.y += (p.vel.y + 0.36 * fanOnFactor) * dt;
+        p.pos.z += (p.vel.z - 0.95 * fanOnFactor) * dt;
       } else {
         p.pos.x += p.vel.x * dt;
         p.pos.y += (p.vel.y - 0.04) * dt; // LPG tends to settle slightly lower
@@ -1852,8 +1821,8 @@ export class GasCheckScene3D {
       mat.opacity = fade * gasIntensity * 0.42;
     }
 
-    // 8. Ventilation Airflow Streaks exiting open window
-    const showAirflow = this.state.showParticles && windowOpenFactor > 0.2;
+    // 8. Ventilation airflow exists only while telemetry reports fan ON.
+    const showAirflow = this.state.showParticles && fanOnFactor > 0.2;
     for (const s of this.airflowStreaks) {
       const mat = s.mesh.material as THREE.MeshBasicMaterial;
       if (!showAirflow) {
@@ -1863,7 +1832,7 @@ export class GasCheckScene3D {
       s.progress = (s.progress + dt * s.speed) % 1;
       const zPos = -1.15 - s.progress * 2.45;
       s.mesh.position.set(1.15 + s.offsetX, 1.9 + s.offsetY, zPos);
-      mat.opacity = Math.sin(s.progress * Math.PI) * 0.55 * windowOpenFactor;
+      mat.opacity = Math.sin(s.progress * Math.PI) * 0.55 * fanOnFactor;
     }
 
     // 9. Animated Signal Pulses along Wires
@@ -1872,7 +1841,9 @@ export class GasCheckScene3D {
       if (online) {
         if (pulse.kind === 'sensor') active = true;
         if (pulse.kind === 'power') active = this.state.highlightWiring;
-        if (pulse.kind === 'servo') active = windowOpenFactor > 0.1 || this.state.highlightWiring;
+        if (pulse.kind === 'servo') active = Math.abs(targetAngleDeg - this.currentValveAngleDeg) > 0.5 || this.state.highlightWiring;
+        if (pulse.kind === 'air_sensor') active = t?.air_raw !== undefined;
+        if (pulse.kind === 'fan') active = t?.fan === true || this.state.highlightWiring;
         if (pulse.kind === 'buzzer') active = buzzerOn || this.state.highlightWiring;
         if (pulse.kind === 'led') active = gOn || yOn || rOn || this.state.highlightWiring;
       }
@@ -2003,6 +1974,14 @@ export class GasCheckScene3D {
     const height = Math.max(this.container.clientHeight, 220);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    if (this.activeCameraPreset === 'overview') {
+      const overview = CAMERA_PRESETS.find((preset) => preset.id === 'overview')!;
+      this.camera.position.set(...overview.position).multiplyScalar(Math.max(1, 1.3 / this.camera.aspect));
+      this.targetCameraPos.copy(this.camera.position);
+      this.controls.target.set(...overview.target);
+      this.targetControlsLookAt.copy(this.controls.target);
+      this.cameraLerpActive = false;
+    }
     this.renderer.setSize(width, height);
   }
 

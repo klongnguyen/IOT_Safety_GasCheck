@@ -33,6 +33,7 @@ import {
 import { soundAndNotificationService } from './services/soundAndNotification';
 import { AlertBanner } from './components/AlertBanner';
 import { SystemStatusCard } from './components/SystemStatusCard';
+import { AirGauge } from './components/AirGauge';
 import { GasGauge } from './components/GasGauge';
 import { DeviceStatusCards } from './components/DeviceStatusCard';
 import { GasHistoryChart, TimeRangeOption } from './components/GasHistoryChart';
@@ -63,7 +64,7 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: 'overview', label: 'Tổng quan', icon: LayoutDashboard },
   { id: 'digital-twin-3d', label: 'Mô hình 3D', icon: Box },
-  { id: 'gas-monitor', label: 'Giám sát khí gas', icon: Gauge },
+  { id: 'gas-monitor', label: 'Giám sát môi trường', icon: Gauge },
   { id: 'devices', label: 'Thiết bị', icon: Cpu },
   { id: 'alerts', label: 'Cảnh báo & Thông báo', icon: ShieldAlert },
   { id: 'history', label: 'Lịch sử & Báo cáo', icon: FileBarChart2 },
@@ -89,6 +90,9 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<FullSystemSnapshot | null>(null);
   const [historyPoints, setHistoryPoints] = useState<TelemetryPayload[]>([]);
   const [selectedRangeMinutes, setSelectedRangeMinutes] = useState<TimeRangeOption>(60);
+  const sourceModeRef = useRef<DataSourceMode>('DEMO');
+  const [commandSending,setCommandSending] = useState(false);
+  const [commandError,setCommandError] = useState('');
   const [wsConnected, setWsConnected] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -110,10 +114,11 @@ export default function App() {
 
   const fetchHistory = useCallback(async (rangeMins: number) => {
     try {
-      const res = await fetch(`/api/history?rangeMinutes=${rangeMins}`);
+      const requestedMode=sourceModeRef.current;
+      const res = await fetch(`/api/history?rangeMinutes=${rangeMins}&mode=${requestedMode}`);
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data.points)) {
+        if (Array.isArray(data.points) && data.mode === sourceModeRef.current) {
           setHistoryPoints(data.points);
         }
       }
@@ -127,12 +132,14 @@ export default function App() {
       const res = await fetch('/api/snapshot');
       if (res.ok) {
         const data: FullSystemSnapshot = await res.json();
+        sourceModeRef.current=data.mode;
         setSnapshot(data);
+        void fetchHistory(selectedRangeMinutes);
       }
     } catch {
       // Ignore
     }
-  }, []);
+  }, [fetchHistory, selectedRangeMinutes]);
 
   // Connect WebSocket for realtime updates
   useEffect(() => {
@@ -158,9 +165,13 @@ export default function App() {
           const msg = JSON.parse(event.data);
           if (msg.type === 'system:snapshot' && msg.payload) {
             const nextSnap = msg.payload as FullSystemSnapshot;
+            const sourceChanged=sourceModeRef.current!==nextSnap.mode;
+            sourceModeRef.current=nextSnap.mode;
+            if(sourceChanged){setHistoryPoints([]);void fetchHistory(selectedRangeMinutes);}
             setSnapshot(nextSnap);
             if (nextSnap.telemetry) {
               setHistoryPoints((prev) => {
+                prev = prev.filter(p=>p.is_simulation === nextSnap.telemetry!.is_simulation);
                 const last = prev[prev.length - 1];
                 if (last && last.timestamp === nextSnap.telemetry!.timestamp) {
                   return prev;
@@ -170,7 +181,7 @@ export default function App() {
             }
           } else if (msg.type === 'alert:created' && msg.payload) {
             const alert = msg.payload as AlertEvent;
-            soundAndNotificationService.notifyNewAlert(alert);
+            if(Boolean(alert.isSimulation)===(sourceModeRef.current==='DEMO')) soundAndNotificationService.notifyNewAlert(alert);
           }
         } catch {
           // Ignore malformed WS message
@@ -208,11 +219,16 @@ export default function App() {
       body: JSON.stringify({ mode }),
     });
     if (res.ok) {
+      sourceModeRef.current=mode;
+      setHistoryPoints([]);
+      setCommandError('');
       setSnapshot(await res.json());
+      fetchHistory(selectedRangeMinutes);
     }
   };
 
   const handleTriggerScenario = async (scenario: DemoPresetScenario) => {
+    if (snapshot?.mode !== 'DEMO') return;
     const res = await fetch('/api/demo/scenario', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -224,6 +240,7 @@ export default function App() {
   };
 
   const handleChangeCustomAdc = async (adc: number) => {
+    if (snapshot?.mode !== 'DEMO') return;
     const res = await fetch('/api/demo/adc', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -235,12 +252,24 @@ export default function App() {
   };
 
   const handleRunGasLeakScenario = async () => {
+    if (snapshot?.mode !== 'DEMO') return;
     const res = await fetch('/api/demo/run-leak-scenario', {
       method: 'POST',
     });
     if (res.ok) {
       setSnapshot(await res.json());
     }
+  };
+
+  const handleChangeAirAdc = async (adc: number) => {
+    if(snapshot?.mode !== 'DEMO')return;
+    const r=await fetch('/api/demo/air-adc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({adc})});
+    if(r.ok)setSnapshot(await r.json());
+  };
+  const handleNewDemoSession = async () => {
+    if(snapshot?.mode !== 'DEMO')return;
+    const r=await fetch('/api/demo/new-session',{method:'POST'});
+    if(r.ok){setSnapshot(await r.json());fetchHistory(selectedRangeMinutes);}
   };
 
   const handleAcknowledgeAlert = async (alertId: string) => {
@@ -262,15 +291,16 @@ export default function App() {
   };
 
   const handleSendCommand = async (command: DeviceCommandType) => {
-    const res = await fetch('/api/command', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ command, deviceId: 'n19-gascheck-01' }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.snapshot) setSnapshot(data.snapshot);
-    }
+    if(commandSending || snapshot?.lastCommandResult?.status==='PENDING')return;
+    if(snapshot?.mode==='LIVE' && (!wsConnected || snapshot.effectiveState.isStale)){setCommandError('Dữ liệu cũ hoặc mất kết nối, không gửi lệnh.');return;}
+    setCommandSending(true);setCommandError('');
+    try {
+      const res=await fetch('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({command,deviceId:telemetry?.device_id??'n19-gascheck-01'})});
+      const data=await res.json();
+      if(data.snapshot)setSnapshot(data.snapshot);
+      if(!res.ok)setCommandError(data.error??'Không thể gửi lệnh');
+    } catch {setCommandError('Không kết nối được backend để gửi lệnh');}
+    finally {setCommandSending(false);}
   };
 
   const handleSaveThresholds = async (
@@ -289,7 +319,7 @@ export default function App() {
     return { ok: false, error: data.error };
   };
 
-  const effectiveStateInfo = snapshot?.effectiveState ?? {
+  const effectiveStateInfo = snapshot && !wsConnected ? {effectiveState:'OFFLINE' as const,isStale:true,ageMs:null,statusLabelVi:'MẤT KẾT NỐI WEB',descriptionVi:'Không có luồng cập nhật từ backend. Không coi dữ liệu cuối cùng là trạng thái hiện tại.'} : snapshot?.effectiveState ?? {
     effectiveState: 'OFFLINE' as const,
     isStale: true,
     ageMs: null,
@@ -517,7 +547,7 @@ export default function App() {
                   /
                 </span>
                 <span className="hidden truncate text-xs text-slate-500 sm:inline dark:text-slate-400">
-                  ESP32 · MQ2 · LED · Buzzer · Window Servo
+                  ESP32 · MQ2 · MQ135 · Van gas · Quạt
                 </span>
               </div>
             </div>
@@ -640,6 +670,10 @@ export default function App() {
               onNavigateToAlerts={() => setActiveNav('alerts')}
             />
 
+            {(commandSending || commandError || snapshot?.lastCommandResult) && <div role="status" aria-live="polite" className="mb-4 rounded-xl border border-cyan-200 bg-cyan-50 p-3 text-sm dark:border-cyan-900 dark:bg-cyan-950/30">
+              {commandError || (commandSending?'Đang gửi lệnh…':`${snapshot?.lastCommandResult?.command}: ${snapshot?.lastCommandResult?.reasonVi}`)}
+            </div>}
+
             {/* View 1: Overview Dashboard */}
             {activeNav === 'overview' && (
               <div className="space-y-6">
@@ -651,7 +685,7 @@ export default function App() {
                   ageMs={effectiveStateInfo.ageMs}
                   telemetry={telemetry}
                   mode={mode}
-                  onReset={() => handleSendCommand('REQUEST_RESET')}
+                  onReset={commandSending || snapshot?.lastCommandResult?.status==='PENDING' ? undefined : () => handleSendCommand('REQUEST_RESET')}
                 />
 
                 {/* 4.1.5 Interactive 3D Digital Twin Live Panel */}
@@ -668,40 +702,10 @@ export default function App() {
                         </h3>
                       </div>
                       <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        Đồng bộ thời gian thực với cảm biến MQ2, 3 LED, còi Buzzer và cơ cấu Servo mở cửa sổ SG90.
+                        Đồng bộ thời gian thực với cảm biến MQ2, 3 LED, còi Buzzer và cơ cấu Servo van gas SG90.
                       </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleTriggerScenario('NORMAL')}
-                        className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 cursor-pointer"
-                      >
-                        NORMAL
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleTriggerScenario('WARNING')}
-                        className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
-                      >
-                        WARNING
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleTriggerScenario('DANGER')}
-                        className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
-                      >
-                        DANGER
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleRunGasLeakScenario}
-                        className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-700 cursor-pointer"
-                      >
-                        <Play className="h-3 w-3 fill-current" />
-                        <span>Diễn tập rò rỉ</span>
-                      </button>
-                    </div>
+
                   </div>
 
                   <GasCheckTwin3D
@@ -714,51 +718,20 @@ export default function App() {
                     testAlarmActive={snapshot?.testAlarmActive ?? false}
                     darkMode={darkMode}
                     selectedId={overviewTwinSelectedId}
-                    onSelectComponent={(id) => {
-                      setOverviewTwinSelectedId(id);
-                      if (id === 'gas_cylinder') {
-                        handleTriggerScenario(
-                          (telemetry?.gas_raw ?? 0) >= thresholds.danger ? 'RECOVERY' : 'DANGER'
-                        );
-                      } else if (id === 'esp32_board' || id === 'led_triad' || id === 'buzzer') {
-                        handleSendCommand('TEST_ALARM');
-                      }
-                    }}
+                    onSelectComponent={(id) => setOverviewTwinSelectedId(id)}
                     onExpandToFullPage={() => setActiveNav('digital-twin-3d')}
                   />
                 </section>
 
-                {/* 4.2 MQ2 Gas Monitoring Gauge + 4.3 Device Status Cards */}
-                <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-                  <div className="xl:col-span-5">
-                    <GasGauge
-                      telemetry={telemetry}
-                      effectiveState={effectiveStateInfo.effectiveState}
-                      thresholds={thresholds}
-                      historyPoints={historyPoints}
-                    />
-                  </div>
-                  <div className="xl:col-span-7">
-                    <DeviceStatusCards
-                      telemetry={telemetry}
-                      esp32Health={
-                        snapshot?.esp32Health ?? {
-                          online: false,
-                          lastSeen: null,
-                          rssi: null,
-                          uptimeSec: null,
-                          firmwareVersion: 'v2.4.0-esp32-n19',
-                          ipAddress: null,
-                          freeHeapBytes: null,
-                        }
-                      }
-                      effectiveState={effectiveStateInfo.effectiveState}
-                    />
-                  </div>
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                  <GasGauge telemetry={telemetry} effectiveState={effectiveStateInfo.effectiveState} thresholds={thresholds} historyPoints={historyPoints}/>
+                  <AirGauge telemetry={telemetry} effectiveState={effectiveStateInfo.effectiveState} historyPoints={historyPoints}/>
                 </div>
+                <DeviceStatusCards telemetry={telemetry} effectiveState={effectiveStateInfo.effectiveState} esp32Health={snapshot?.esp32Health ?? {online:false,lastSeen:null,rssi:null,uptimeSec:null,firmwareVersion:'N/A',ipAddress:null,freeHeapBytes:null}}/>
 
                 {/* 4.4 Gas History Chart */}
                 <GasHistoryChart
+                mode={mode}
                   points={historyPoints}
                   thresholds={thresholds}
                   selectedRangeMinutes={selectedRangeMinutes}
@@ -770,6 +743,9 @@ export default function App() {
                   mode={mode}
                   activeScenario={snapshot?.demoScenario ?? 'NORMAL'}
                   currentAdc={telemetry?.gas_raw ?? 685}
+                  currentAirAdc={telemetry?.air_raw}
+                  onChangeAirAdc={handleChangeAirAdc}
+                  onNewSession={handleNewDemoSession}
                   thresholds={thresholds}
                   scenarioRunner={
                     snapshot?.scenarioRunner ?? {
@@ -811,7 +787,7 @@ export default function App() {
                     lastSeen: null,
                     rssi: null,
                     uptimeSec: null,
-                    firmwareVersion: 'v2.4.0-esp32-n19',
+                    firmwareVersion: 'N/A',
                     ipAddress: null,
                     freeHeapBytes: null,
                   }
@@ -853,6 +829,7 @@ export default function App() {
             {/* View 3: Devices & Safe Hardware Commands */}
             {activeNav === 'devices' && (
               <DevicesPage
+                commandPending={commandSending || snapshot?.lastCommandResult?.status==='PENDING'}
                 telemetry={telemetry}
                 esp32Health={
                   snapshot?.esp32Health ?? {
@@ -860,7 +837,7 @@ export default function App() {
                     lastSeen: null,
                     rssi: null,
                     uptimeSec: null,
-                    firmwareVersion: 'v2.4.0-esp32-n19',
+                    firmwareVersion: 'N/A',
                     ipAddress: null,
                     freeHeapBytes: null,
                   }
@@ -875,6 +852,7 @@ export default function App() {
             {/* View 4: Alerts & Lifecycle Management */}
             {activeNav === 'alerts' && (
               <AlertsPage
+                mode={mode}
                 alerts={alerts}
                 selectedAlertId={selectedAlertId}
                 onSelectAlertId={setSelectedAlertId}
@@ -886,6 +864,7 @@ export default function App() {
             {/* View 5: History & CSV Reports */}
             {activeNav === 'history' && (
               <HistoryReportsPage
+                mode={mode}
                 historyPoints={historyPoints}
                 alerts={alerts}
                 stateLogs={snapshot?.stateLogs ?? []}
@@ -919,6 +898,7 @@ export default function App() {
 
       {/* Notification Center Drawer */}
       <NotificationCenter
+                mode={mode}
         open={notificationDrawerOpen}
         alerts={alerts}
         onClose={() => setNotificationDrawerOpen(false)}

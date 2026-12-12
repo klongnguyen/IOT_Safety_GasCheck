@@ -80,7 +80,7 @@ export const GasGauge: React.FC<GasGaugeProps> = ({
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
             }`}
           >
-            Đã lọc nhiễu (EMA)
+            Đã lọc nhiễu
           </button>
         </div>
       </div>
@@ -129,11 +129,11 @@ export const GasGauge: React.FC<GasGaugeProps> = ({
           {/* Center Numeric Readout */}
           <div className="absolute bottom-2 flex flex-col items-center text-center">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {displayMode === 'RAW' ? 'GIÁ TRỊ ADC THÔ' : 'GIÁ TRỊ ĐÃ LỌC EMA'}
+              {displayMode === 'RAW' ? 'GIÁ TRỊ ADC THÔ' : 'GIÁ TRỊ ĐÃ LỌC'}
             </span>
             <div className="mt-0.5 flex items-baseline gap-1">
               <span className="font-mono text-4xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
-                {isOfflineOrStale && !telemetry ? '--' : activeValue}
+                {!telemetry ? '--' : activeValue}
               </span>
               <span className="font-mono text-xs font-medium text-slate-500 dark:text-slate-400">
                 / 4095
@@ -145,10 +145,15 @@ export const GasGauge: React.FC<GasGaugeProps> = ({
           </div>
         </div>
 
+        <p className="text-center text-xs text-slate-500 dark:text-slate-400">
+          Mẫu lúc ESP32 chạy: <span className="font-mono">{telemetry?.uptime_sec ?? '--'}s</span>
+          {' · '}{isOfflineOrStale ? 'Dữ liệu cũ / chưa xác định' : 'Mẫu ADC từ nguồn hiện tại'}
+        </p>
+
         {/* Multi-zone Threshold Bar */}
         <div className="mt-3 w-full">
           <div className="flex justify-between font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            <span>An toàn (&lt;{thresholds.warning})</span>
+            <span>Dưới ngưỡng (&lt;{thresholds.warning})</span>
             <span className="text-amber-600 dark:text-amber-400">
               WARNING ({thresholds.warning})
             </span>
@@ -160,7 +165,7 @@ export const GasGauge: React.FC<GasGaugeProps> = ({
             <div
               style={{ width: `${warnPercent}%` }}
               className="h-full bg-emerald-500/85"
-              title={`Ngưỡng an toàn: 0 - ${thresholds.warning - 1} ADC`}
+              title={`Dưới ngưỡng: 0 - ${thresholds.warning - 1} ADC`}
             />
             <div
               style={{ width: `${ Math.max(0, dangerPercent - warnPercent) }%` }}
@@ -182,13 +187,13 @@ export const GasGauge: React.FC<GasGaugeProps> = ({
           <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/50">
             <span className="block text-[11px] text-slate-500 dark:text-slate-400">Trung bình</span>
             <span className="font-mono text-sm font-semibold text-slate-900 dark:text-white tabular-nums">
-              {avgAdc} ADC
+              {validValues.length ? `${avgAdc} ADC` : '--'}
             </span>
           </div>
           <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/50">
             <span className="block text-[11px] text-slate-500 dark:text-slate-400">Cao nhất</span>
             <span className="font-mono text-sm font-semibold text-slate-900 dark:text-white tabular-nums">
-              {peakAdc} ADC
+              {validValues.length ? `${peakAdc} ADC` : '--'}
             </span>
           </div>
           <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/50">
@@ -200,7 +205,7 @@ export const GasGauge: React.FC<GasGaugeProps> = ({
                   : 'text-emerald-600 dark:text-emerald-400'
               }`}
             >
-              {telemetry?.sensor_fault ? 'FAULT' : 'KHÔNG'}
+              {!telemetry ? 'UNKNOWN' : telemetry.sensor_fault ? 'FAULT' : 'KHÔNG'}
             </span>
           </div>
         </div>

@@ -1,19 +1,25 @@
 import React, { useMemo, useState } from 'react';
 import { Calendar, Clock, Download, FileSpreadsheet, History } from 'lucide-react';
-import { AlertEvent, TelemetryPayload } from '../../shared/gascheckCore';
+import { AlertEvent, DataSourceMode, TelemetryPayload } from '../../shared/gascheckCore';
 import { StateLogEntry } from '../../backend/storageService';
 
 interface HistoryReportsPageProps {
+  mode?: DataSourceMode;
   historyPoints: TelemetryPayload[];
   alerts: AlertEvent[];
   stateLogs: StateLogEntry[];
 }
 
 export const HistoryReportsPage: React.FC<HistoryReportsPageProps> = ({
-  historyPoints,
-  alerts,
-  stateLogs,
+  historyPoints: allPoints,
+  alerts: allAlerts,
+  stateLogs: allLogs,
+  mode,
 }) => {
+  const source = mode ?? (allPoints[allPoints.length - 1]?.is_simulation ? 'DEMO' : 'LIVE');
+  const historyPoints = allPoints.filter(p => p.is_simulation === (source === 'DEMO'));
+  const alerts = allAlerts.filter(a => a.isSimulation === (source === 'DEMO'));
+  const stateLogs = allLogs.filter(l => l.isSimulation === (source === 'DEMO'));
   const [activeTab, setActiveTab] = useState<'EVENTS' | 'STATE_LOGS' | 'TELEMETRY'>('EVENTS');
   const [severityFilter, setSeverityFilter] = useState<string>('ALL');
 
@@ -65,7 +71,10 @@ export const HistoryReportsPage: React.FC<HistoryReportsPageProps> = ({
       'state',
       'led',
       'buzzer',
-      'window_servo',
+      'air_raw_adc',
+      'air_quality',
+      'fan',
+      'valve',
       'servo_angle',
       'sensor_fault',
       'source_mode',
@@ -79,13 +88,16 @@ export const HistoryReportsPage: React.FC<HistoryReportsPageProps> = ({
         p.state,
         p.led,
         p.buzzer,
-        p.window,
-        p.servo_angle ?? 0,
+        p.air_raw ?? '',
+        p.air_quality ?? 'UNKNOWN',
+        p.fan ?? 'UNKNOWN',
+        p.valve ?? p.window,
+        p.servo_angle ?? '',
         p.sensor_fault,
-        p.is_simulation ? 'SIMULATION' : 'LIVE',
+        p.is_simulation ? 'DEMO' : 'LIVE',
       ].join(',')
     );
-    downloadCsv('gascheck-telemetry-history.csv', [headers.join(','), ...rows].join('\n'));
+    downloadCsv(`gascheck-telemetry-${source.toLowerCase()}.csv`, [headers.join(','), ...rows].join('\n'));
   };
 
   const handleExportEventsCsv = () => {
@@ -114,10 +126,10 @@ export const HistoryReportsPage: React.FC<HistoryReportsPageProps> = ({
         a.acknowledgedAt ? new Date(a.acknowledgedAt).toISOString() : '',
         a.resolvedAt ? new Date(a.resolvedAt).toISOString() : '',
         a.resolvedAt ? Math.round((a.resolvedAt - a.timestamp) / 1000) : '',
-        a.isSimulation ? 'SIMULATION' : 'LIVE',
+        a.isSimulation ? 'DEMO' : 'LIVE',
       ].join(',')
     );
-    downloadCsv('gascheck-alert-events.csv', [headers.join(','), ...rows].join('\n'));
+    downloadCsv(`gascheck-alert-events-${source.toLowerCase()}.csv`, [headers.join(','), ...rows].join('\n'));
   };
 
   return (
@@ -129,7 +141,7 @@ export const HistoryReportsPage: React.FC<HistoryReportsPageProps> = ({
             Lịch sử Dữ liệu & Báo cáo Thống kê (History & Logbook)
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Nhật ký sự kiện rò rỉ khí gas, lịch sử chuyển đổi trạng thái phần cứng và trích xuất CSV phục vụ báo cáo đồ án.
+            Lịch sử MQ2, MQ135, van và quạt. Đang xem riêng nguồn {source}; đổi nguồn dữ liệu tại header. CSV chỉ xuất nguồn đang xem.
           </p>
         </div>
 
@@ -199,7 +211,7 @@ export const HistoryReportsPage: React.FC<HistoryReportsPageProps> = ({
       {/* View Selector Tabs */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
-          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
             <button
               type="button"
               onClick={() => setActiveTab('EVENTS')}
@@ -231,13 +243,13 @@ export const HistoryReportsPage: React.FC<HistoryReportsPageProps> = ({
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
               }`}
             >
-              Bản ghi Telemetry MQ2 Gần nhất
+              Bản ghi MQ2 / MQ135 / thiết bị
             </button>
           </div>
 
           {activeTab === 'EVENTS' && (
-            <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
-              {['ALL', 'CRITICAL', 'WARNING', 'FAULT'].map((sev) => (
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+              {['ALL', 'CRITICAL', 'WARNING', 'FAULT', 'INFO'].map((sev) => (
                 <button
                   key={sev}
                   type="button"
@@ -257,24 +269,26 @@ export const HistoryReportsPage: React.FC<HistoryReportsPageProps> = ({
 
         {/* Tab 1: Alert Events with Duration */}
         {activeTab === 'EVENTS' && (
-          <div className="mt-4 overflow-x-auto">
+          <div className="mt-4 max-w-full overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                  <th className="py-2.5 pr-3 font-semibold">Mã sự kiện</th>
+                  <th className="py-2.5 pr-3 font-semibold">Loại sự kiện</th>
                   <th className="px-3 py-2.5 font-semibold">Mức độ</th>
                   <th className="px-3 py-2.5 font-semibold">Bắt đầu</th>
                   <th className="px-3 py-2.5 font-semibold">Kết thúc (Resolved)</th>
                   <th className="px-3 py-2.5 font-semibold">Thời gian kéo dài</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">Đỉnh MQ2</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">Đỉnh MQ2 tham chiếu</th>
                   <th className="pl-3 py-2.5 font-semibold">Vòng đời</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                {filteredEvents.length === 0 && <tr><td colSpan={7} className="py-8 text-center text-slate-500">Chưa có sự kiện phù hợp cho nguồn {source}.</td></tr>}
                 {filteredEvents.map((ev) => (
                   <tr key={ev.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                     <td className="py-3 pr-3 font-mono font-medium text-slate-800 dark:text-slate-200">
-                      {ev.id}
+                      {ev.eventCode}
+                      <span className="mt-1 block font-sans text-slate-500">{ev.title}</span>
                       <span className="ml-1.5 text-[10px] text-slate-400">
                         ({ev.isSimulation ? 'SIM' : 'LIVE'})
                       </span>
@@ -319,7 +333,7 @@ export const HistoryReportsPage: React.FC<HistoryReportsPageProps> = ({
 
         {/* Tab 2: State Transition Logbook */}
         {activeTab === 'STATE_LOGS' && (
-          <div className="mt-4 overflow-x-auto">
+          <div className="mt-4 max-w-full overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800 dark:text-slate-400">
@@ -330,6 +344,7 @@ export const HistoryReportsPage: React.FC<HistoryReportsPageProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                {stateLogs.length === 0 && <tr><td colSpan={4} className="py-8 text-center text-slate-500">Chưa có nhật ký chuyển trạng thái {source}.</td></tr>}
                 {stateLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                     <td className="py-3 pr-4 font-mono text-slate-700 dark:text-slate-300 tabular-nums">
@@ -351,19 +366,21 @@ export const HistoryReportsPage: React.FC<HistoryReportsPageProps> = ({
 
         {/* Tab 3: Telemetry Log */}
         {activeTab === 'TELEMETRY' && (
-          <div className="mt-4 overflow-x-auto">
+          <div className="mt-4 max-w-full overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800 dark:text-slate-400">
                   <th className="py-2.5 pr-4 font-semibold">Thời gian</th>
-                  <th className="px-4 py-2.5 text-right font-semibold">ADC Thô</th>
-                  <th className="px-4 py-2.5 text-right font-semibold">ADC Lọc EMA</th>
+                  <th className="px-4 py-2.5 text-right font-semibold">MQ2 thô (ADC)</th>
+                  <th className="px-4 py-2.5 text-right font-semibold">MQ2 đã lọc (ADC)</th>
+                  <th className="px-4 py-2.5 font-semibold">MQ135 (ADC)</th>
                   <th className="px-4 py-2.5 font-semibold">Trạng thái</th>
-                  <th className="px-4 py-2.5 font-semibold">LED / Buzzer / Cửa sổ</th>
+                  <th className="px-4 py-2.5 font-semibold">LED / Buzzer / Van / Quạt</th>
                   <th className="pl-4 py-2.5 font-semibold">Nguồn</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                {historyPoints.length === 0 && <tr><td colSpan={7} className="py-8 text-center text-slate-500">Chưa có telemetry {source} được lưu.</td></tr>}
                 {historyPoints
                   .slice(-25)
                   .reverse()
@@ -381,14 +398,15 @@ export const HistoryReportsPage: React.FC<HistoryReportsPageProps> = ({
                       <td className="px-4 py-2.5 text-right font-mono text-slate-600 dark:text-slate-300 tabular-nums">
                         {pt.gas_filtered}
                       </td>
+                      <td className="px-4 py-2.5 font-mono text-slate-600 dark:text-slate-300">{pt.air_raw ?? 'N/A'} · {pt.air_quality ?? 'UNKNOWN'}</td>
                       <td className="px-4 py-2.5 font-mono font-bold text-slate-900 dark:text-white">
                         {pt.state}
                       </td>
                       <td className="px-4 py-2.5 text-slate-600 dark:text-slate-300">
-                        LED {pt.led} · Buzzer {pt.buzzer ? 'ON' : 'OFF'} · Cửa sổ {pt.window}
+                        LED {pt.led} · Buzzer {pt.buzzer ? 'ON' : 'OFF'} · Van {pt.valve ?? pt.window} · Quạt {typeof pt.fan === 'boolean' ? pt.fan ? 'ON' : 'OFF' : 'UNKNOWN'}
                       </td>
                       <td className="pl-4 py-2.5 font-mono text-slate-500">
-                        {pt.is_simulation ? 'SIMULATION' : 'LIVE'}
+                        {pt.is_simulation ? 'DEMO' : 'LIVE'}
                       </td>
                     </tr>
                   ))}

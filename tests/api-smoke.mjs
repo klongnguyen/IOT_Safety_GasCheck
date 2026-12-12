@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+const base='http://localhost:3000';
+const post=async(path,body)=>{const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});assert.equal(r.status,200);return r.json();};
+const rows=[];
+await post('/api/mode',{mode:'DEMO'});
+await post('/api/demo/new-session',{});
+let s=await post('/api/demo/scenario',{scenario:'NORMAL'});assert.equal(s.telemetry.state,'NORMAL');rows.push('NORMAL'); const initialValve=s.telemetry.valve;
+s=await post('/api/demo/scenario',{scenario:'AIR_POOR'});assert.equal(s.telemetry.air_quality,'POOR');assert.equal(s.telemetry.fan,true);assert.equal(s.telemetry.valve,initialValve);rows.push('AIR_POOR');
+s=await post('/api/demo/air-adc',{adc:1900});assert.equal(s.telemetry.air_raw,1900);assert.ok(s.telemetry.gas_raw<1500);
+await post('/api/demo/air-adc',{adc:680});rows.push('INDEPENDENT_AIR_SLIDER');
+s=await post('/api/demo/scenario',{scenario:'DANGER'});assert.equal(s.telemetry.valve,'CLOSED');assert.equal(s.telemetry.fan,true);assert.equal(s.telemetry.buzzer,true);rows.push('GAS_TRIP');
+s=await post('/api/demo/adc',{adc:3000});assert.equal(s.telemetry.state,'DANGER');assert.equal(s.telemetry.valve,'CLOSED');rows.push('PERSISTENT_GAS');
+for(let i=0;i<12;i++)s=await post('/api/demo/adc',{adc:680});
+assert.equal(s.telemetry.state,'RECOVERY');assert.equal(s.telemetry.valve,'CLOSED');rows.push('RECOVERY_LATCH');
+s=await post('/api/command',{command:'REQUEST_RESET'});assert.equal(s.validation.allowed,true);assert.equal(s.snapshot.telemetry.valve,'CLOSED');rows.push('RESET_STAYS_CLOSED');
+for(let i=0;i<12;i++)await post('/api/demo/adc',{adc:4095});
+s=await post('/api/demo/scenario',{scenario:'NORMAL'});assert.ok(s.telemetry.gas_filtered>=2500);assert.equal(s.telemetry.state,'DANGER');rows.push('PRESET_RESPECTS_FILTERED');
+s=await post('/api/demo/scenario',{scenario:'MQTT_DISCONNECTED'});assert.equal(s.effectiveState.effectiveState,'OFFLINE');rows.push('OFFLINE_DISPLAY');
+s=await post('/api/demo/new-session',{});assert.equal(s.telemetry.valve,'OPEN');rows.push('NEW_SESSION');
+const hist=await(await fetch(base+'/api/history?mode=DEMO')).json();assert.ok(hist.points.every(p=>p.is_simulation));rows.push('HISTORY_SOURCE');
+await post('/api/mode',{mode:'LIVE'});
+for(const path of ['/api/demo/adc','/api/demo/air-adc','/api/demo/new-session','/api/demo/scenario']){const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({adc:680,scenario:'NORMAL'})});assert.equal(r.status,400);}
+rows.push('LIVE_BLOCKS_DEMO');
+console.log(JSON.stringify({passed:rows},null,2));

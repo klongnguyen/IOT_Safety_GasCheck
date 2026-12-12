@@ -59,7 +59,7 @@ export const AlertBanner: React.FC<AlertBannerProps> = ({
                   <span>CẢNH BÁO AN TOÀN KHẨN CẤP</span>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono tabular-nums">
-                    {telemetry?.is_simulation ? 'CHẾ ĐỘ MÔ PHỎNG (SIMULATION)' : 'THIẾT BỊ THỰC TẾ (LIVE)'}
+                    {telemetry?.is_simulation ? 'CHẾ ĐỘ MÔ PHỎNG (SIMULATION)' : 'ESP32 WOKWI QUA MQTT (LIVE)'}
                   </span>
                   {activeCriticalAlert && (
                     <>
@@ -90,7 +90,7 @@ export const AlertBanner: React.FC<AlertBannerProps> = ({
                   <span className="font-mono tabular-nums">
                     {formatTime(activeCriticalAlert?.timestamp ?? telemetry?.timestamp ?? Date.now())}
                   </span>
-                  . Còi Buzzer đang bật, LED Đỏ sáng và cửa sổ Servo đã mở 90°.
+                  . {effectiveState === 'DANGER' ? 'Còi bật, LED đỏ; van gas mô phỏng đóng 0°, quạt bật. Gas còn cao thì tiếp tục cảnh báo.' : effectiveState === 'RECOVERY' ? 'Gas đã giảm; van vẫn đóng, quạt bật, LED vàng nhấp nháy và còi nhắc.' : 'Xem telemetry mới nhất để xác định trạng thái cơ cấu. Dữ liệu mất kết nối không xác nhận an toàn.'}
                 </p>
               </div>
             </div>

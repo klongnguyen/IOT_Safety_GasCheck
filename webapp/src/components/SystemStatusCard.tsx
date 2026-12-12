@@ -37,7 +37,7 @@ export const SystemStatusCard: React.FC<SystemStatusCardProps> = ({
           iconWrap: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60',
           stateText: 'text-emerald-700 dark:text-emerald-400',
           icon: CheckCircle2,
-          codeLabel: 'NORMAL · AN TOÀN',
+          codeLabel: 'NORMAL · DƯỚI NGƯỠNG',
         };
       case 'WARNING':
         return {
@@ -132,7 +132,7 @@ export const SystemStatusCard: React.FC<SystemStatusCardProps> = ({
                   className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-bold text-white shadow-md transition-all hover:bg-amber-600 active:scale-95 cursor-pointer"
                 >
                   <RefreshCw className="h-4 w-4" />
-                  <span>XÁC NHẬN AN TOÀN & ĐÓNG CỬA SỔ (RESET)</span>
+                  <span>Reset cảnh báo</span>
                 </button>
               </div>
             )}

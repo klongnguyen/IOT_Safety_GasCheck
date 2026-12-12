@@ -12,11 +12,13 @@ import {
 } from 'lucide-react';
 import {
   AlertEvent,
+  DataSourceMode,
   AlertLifecycleStatus,
   AlertSeverity,
 } from '../../shared/gascheckCore';
 
 interface AlertsPageProps {
+  mode?: DataSourceMode;
   alerts: AlertEvent[];
   selectedAlertId: string | null;
   onSelectAlertId: (id: string | null) => void;
@@ -25,18 +27,24 @@ interface AlertsPageProps {
 }
 
 export const AlertsPage: React.FC<AlertsPageProps> = ({
-  alerts,
+  alerts: allAlerts,
+  mode,
   selectedAlertId,
   onSelectAlertId,
   onAcknowledgeAlert,
   onMarkAllRead,
 }) => {
+  const source = mode ?? (allAlerts[0]?.isSimulation ? 'DEMO' : 'LIVE');
+  const alerts = allAlerts.filter(a => a.isSimulation === (source === 'DEMO'));
+  const [category, setCategory] = useState('ALL');
+  const categoryOf = (a: AlertEvent) => /PERSIST|AFTER_CLOSE/.test(a.eventCode) ? 'PERSISTENT' : /AIR/.test(a.eventCode) ? 'AIR' : /RECOVER|RESET|NORMAL/.test(a.eventCode) ? 'RECOVERY' : /OFFLINE|STALE|CONNECT/.test(a.eventCode) ? 'CONNECTION' : /FAULT/.test(a.eventCode) ? 'FAULT' : 'GAS';
   const [severityFilter, setSeverityFilter] = useState<'ALL' | AlertSeverity>('ALL');
   const [lifecycleFilter, setLifecycleFilter] = useState<'ALL' | AlertLifecycleStatus>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
   const filteredAlerts = useMemo(() => {
     return alerts.filter((a) => {
+      if (category !== 'ALL' && categoryOf(a) !== category) return false;
       if (severityFilter !== 'ALL' && a.severity !== severityFilter) return false;
       if (lifecycleFilter !== 'ALL' && a.lifecycle !== lifecycleFilter) return false;
       if (searchQuery.trim()) {
@@ -50,11 +58,11 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
       }
       return true;
     });
-  }, [alerts, severityFilter, lifecycleFilter, searchQuery]);
+  }, [alerts, severityFilter, lifecycleFilter, searchQuery, category]);
 
   const activeDetailAlert = useMemo(() => {
     if (selectedAlertId) {
-      const found = alerts.find((a) => a.id === selectedAlertId);
+      const found = filteredAlerts.find((a) => a.id === selectedAlertId);
       if (found) return found;
     }
     return filteredAlerts[0] ?? null;
@@ -77,7 +85,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
             Quản lý Cảnh báo & Vòng đời Sự kiện Khẩn cấp
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Theo dõi, xác nhận (ACK) và tra cứu chi tiết toàn bộ sự kiện rò rỉ khí gas theo chuẩn an toàn công nghiệp.
+            Theo dõi sự kiện gas, không khí, phục hồi, lỗi và kết nối. Đang xem riêng nguồn {source}.
           </p>
         </div>
 
@@ -121,7 +129,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
               </span>
             </div>
             <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
-              Người trực xác nhận đã nhìn thấy cảnh báo. <strong>Không tự động tắt Buzzer</strong> hoặc đóng cửa sổ khi khí gas còn nguy hiểm.
+              Người trực xác nhận đã nhìn thấy cảnh báo. <strong>Không tự động tắt Buzzer</strong>, reset cảnh báo hoặc thay đổi trạng thái van.
             </p>
           </div>
 
@@ -135,7 +143,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
               </span>
             </div>
             <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
-              Chỉ chuyển sang RESOLVED khi nồng độ khí thực sự trở về NORMAL trên ESP32 và điều kiện an toàn được khôi phục.
+              Sự kiện được kết thúc khi điều kiện tương ứng đã phục hồi theo dữ liệu nhận được. NORMAL không đồng nghĩa van đã mở lại hoặc môi trường tuyệt đối an toàn.
             </p>
           </div>
         </div>
@@ -143,7 +151,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
 
       {/* Filters & Search */}
       <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 lg:flex-row lg:items-center dark:border-slate-800 dark:bg-slate-900">
-        <div className="relative flex-1">
+        <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
@@ -155,9 +163,12 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
-            {(['ALL', 'CRITICAL', 'WARNING', 'FAULT'] as const).map((sev) => (
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+          <select aria-label="Lọc loại cảnh báo" value={category} onChange={e => setCategory(e.target.value)} className="max-w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+            <option value="ALL">Tất cả loại sự kiện</option><option value="GAS">Rò rỉ / cảnh báo gas</option><option value="AIR">Chất lượng không khí kém</option><option value="PERSISTENT">Gas cao sau đóng van</option><option value="RECOVERY">Phục hồi</option><option value="FAULT">Lỗi cảm biến</option><option value="CONNECTION">Mất kết nối</option>
+          </select>
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+            {(['ALL', 'CRITICAL', 'WARNING', 'FAULT', 'INFO'] as const).map((sev) => (
               <button
                 key={sev}
                 type="button"
@@ -173,7 +184,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
             ))}
           </div>
 
-          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
             {(['ALL', 'NEW', 'ACKNOWLEDGED', 'RESOLVED'] as const).map((st) => (
               <button
                 key={st}
@@ -208,6 +219,10 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
               return (
                 <div
                   key={item.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={isSelected}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectAlertId(item.id); } }}
                   onClick={() => onSelectAlertId(item.id)}
                   className={`cursor-pointer rounded-xl border p-4 transition-all ${
                     isSelected
@@ -244,7 +259,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
                             {item.lifecycle}
                           </span>
                           <span>·</span>
-                          <span className="font-mono">{item.isSimulation ? 'SIMULATION' : 'LIVE'}</span>
+                          <span className="font-mono">{item.isSimulation ? 'DEMO' : 'LIVE'}</span>
                         </div>
                         <h4 className="mt-0.5 text-sm font-bold text-slate-900 dark:text-white">
                           {item.title}
@@ -257,7 +272,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
 
                     <div className="text-right shrink-0">
                       <span className="font-mono text-xs font-bold text-slate-900 dark:text-white tabular-nums">
-                        {item.gasRawAtTrigger} ADC
+                        MQ2 {item.gasRawAtTrigger} ADC
                       </span>
                       <p className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
                         {new Date(item.timestamp).toLocaleTimeString('vi-VN')}
@@ -303,13 +318,13 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
 
                 <div className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
                   <div>
-                    <span className="text-slate-500">MQ2 lúc phát hiện:</span>
+                    <span className="text-slate-500">MQ2 tham chiếu lúc phát hiện:</span>
                     <p className="mt-0.5 font-mono text-sm font-bold text-slate-900 dark:text-white tabular-nums">
                       {activeDetailAlert.gasRawAtTrigger} ADC
                     </p>
                   </div>
                   <div>
-                    <span className="text-slate-500">Đỉnh MQ2 ghi nhận:</span>
+                    <span className="text-slate-500">Đỉnh MQ2 tham chiếu:</span>
                     <p className="mt-0.5 font-mono text-sm font-bold text-red-600 dark:text-red-400 tabular-nums">
                       {activeDetailAlert.peakGasRaw} ADC
                     </p>
@@ -323,7 +338,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
                   <div>
                     <span className="text-slate-500">Nguồn dữ liệu:</span>
                     <p className="mt-0.5 font-mono font-semibold text-slate-800 dark:text-slate-200">
-                      ESP32 LIVE
+                      {activeDetailAlert.isSimulation ? 'DEMO' : 'ESP32 LIVE'}
                     </p>
                   </div>
                 </div>
@@ -365,10 +380,10 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
                         : 'Chưa xác nhận'}
                     </p>
                     <p>
-                      • Phục hồi an toàn (RESOLVED):{' '}
+                      • Kết thúc sự kiện (RESOLVED):{' '}
                       {activeDetailAlert.resolvedAt
                         ? new Date(activeDetailAlert.resolvedAt).toLocaleTimeString('vi-VN')
-                        : 'Đang chờ nồng độ khí trở về NORMAL'}
+                        : 'Đang chờ điều kiện sự kiện phục hồi'}
                     </p>
                   </div>
                 </div>
@@ -387,7 +402,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
                 <div className="mt-3 flex items-start gap-2 rounded-lg border border-slate-200 p-2.5 text-[11px] text-slate-500 dark:border-slate-800">
                   <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                   <span>
-                    Xác nhận (ACK) không tắt Buzzer hay đóng cửa sổ trên ESP32. Còi báo động chỉ tắt khi nồng độ khí thực tế hạ xuống mức an toàn.
+                    Xác nhận (ACK) không tắt Buzzer hay mở lại van gas trên ESP32. Trạng thái thiết bị tiếp tục do firmware điều khiển; reset không mở lại van.
                   </span>
                 </div>
               </div>

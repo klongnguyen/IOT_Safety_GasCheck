@@ -102,3 +102,18 @@ Flow bao gồm 4 nhóm chức năng chính thể hiện đúng chuẩn **Tầng 
 1. Chụp ảnh màn hình toàn bộ Flow trên Node-RED Editor (`http://127.0.0.1:1880`).
 2. Chụp ảnh màn hình Dashboard (`http://127.0.0.1:1880/ui`) khi gas đang thay đổi.
 3. Chụp ảnh cột Debug bên phải hiển thị Rule 1 (Escalation) hoặc Rule 2 (Chặn reset khi gas cao).
+## Cập nhật nghiệp vụ 12/12/2026
+
+Flow hiện hành giữ HiveMQ Public và topic cũ. UI cơ cấu nay hiển thị **van gas, quạt và MQ135 ADC**. DANGER gửi cảnh báo khẩn; MQ135 POOR gửi AIR_POOR; gas còn nguy hiểm sau đóng van gửi cảnh báo kéo dài ở telemetry thứ ba, nhắc lại sau khoảng 60 giây. Không tự giả định đã hết rò.
+
+Telegram dùng biến môi trường của **tiến trình Node-RED**, không phải .env của WebApp:
+
+```powershell
+$env:TELEGRAM_BOT_TOKEN='<bot token của bạn>'
+$env:TELEGRAM_CHAT_ID='<chat id của bạn>'
+node-red
+```
+
+Mở chat với bot và nhấn Start trước khi thử. Import flows.json, Deploy rồi chạy Wokwi, tăng MQ2 qua 2500 ADC. Kiểm tra node debug Telegram và tin nhắn trong chat. Không gửi token lên repository. Chưa có token/chat ID thì flow vẫn hiển thị Dashboard, không gửi Telegram.
+
+Kiểm thử logic không cần bot thật: `node --test tests/nodered.test.mjs` từ repo root. Kiểm thử này không chứng minh Telegram đã nhận được tin hoặc Node-RED đã Deploy. Nếu sửa generator, tái tạo flow bằng `python nodered/generate_flows.py` từ repo root.

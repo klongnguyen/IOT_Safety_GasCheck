@@ -7,7 +7,6 @@ import {
   Maximize2,
   Minimize2,
   RotateCw,
-  Sparkles,
   Wind,
 } from 'lucide-react';
 import {
@@ -47,7 +46,9 @@ interface GasCheckTwin3DProps {
 const HOTSPOT_IDS: TwinComponentId[] = [
   'gas_cylinder',
   'mq2_sensor',
-  'window_servo',
+  'mq135_sensor',
+  'ventilation_fan',
+  'valve_servo',
   'esp32_board',
   'led_triad',
   'buzzer',
@@ -66,7 +67,6 @@ export const GasCheckTwin3D = React.forwardRef<GasCheckTwin3DHandle, GasCheckTwi
       selectedId,
       onSelectComponent,
       compact = false,
-      onExpandToFullPage,
       className = '',
     },
     ref
@@ -80,7 +80,7 @@ export const GasCheckTwin3D = React.forwardRef<GasCheckTwin3DHandle, GasCheckTwi
     const [showLabels, setShowLabels] = useState<boolean>(!compact);
     const [highlightWiring, setHighlightWiring] = useState<boolean>(false);
     const [showParticles, setShowParticles] = useState<boolean>(true);
-    const [autoRotate, setAutoRotate] = useState<boolean>(compact);
+    const [autoRotate, setAutoRotate] = useState<boolean>(false);
     const [hoveredId, setHoveredId] = useState<TwinComponentId | null>(null);
     const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
     const [webglError, setWebglError] = useState<string | null>(null);
@@ -222,12 +222,12 @@ export const GasCheckTwin3D = React.forwardRef<GasCheckTwin3DHandle, GasCheckTwi
     };
 
     const getHotspotBadgeText = (id: TwinComponentId): { title: string; sub: string; tone: string } => {
-      const online = esp32Online && effectiveState !== 'OFFLINE';
+      const online = Boolean(telemetry && esp32Online && effectiveState !== 'OFFLINE' && effectiveState !== 'STALE');
       switch (id) {
         case 'gas_cylinder':
           return {
             title: 'Bình Gas',
-            sub: online && (telemetry?.gas_raw ?? 0) >= thresholds.warning ? 'ĐANG RÒ RỈ' : 'An toàn',
+            sub: online ? 'Nguồn gas mô phỏng' : 'UNKNOWN',
             tone:
               online && (telemetry?.gas_raw ?? 0) >= thresholds.danger
                 ? 'border-red-500/80 bg-red-950/90 text-red-200'
@@ -238,7 +238,7 @@ export const GasCheckTwin3D = React.forwardRef<GasCheckTwin3DHandle, GasCheckTwi
         case 'mq2_sensor':
           return {
             title: 'MQ2 · GPIO34',
-            sub: online ? `${telemetry?.gas_raw ?? 0} ADC` : 'OFFLINE',
+            sub: online ? `${telemetry?.gas_raw ?? 0} ADC` : effectiveState === 'STALE' ? 'STALE' : 'OFFLINE',
             tone:
               effectiveState === 'DANGER' || effectiveState === 'FAULT'
                 ? 'border-red-500/90 bg-red-950/90 text-red-200'
@@ -246,12 +246,25 @@ export const GasCheckTwin3D = React.forwardRef<GasCheckTwin3DHandle, GasCheckTwi
                   ? 'border-amber-500/90 bg-amber-950/90 text-amber-200'
                   : 'border-cyan-500/80 bg-slate-900/88 text-cyan-200',
           };
-        case 'window_servo': {
-          const angle = telemetry?.servo_angle ?? (telemetry?.window === 'OPEN' ? 90 : 0);
-          const isOpen = online && telemetry?.window === 'OPEN';
+        case 'mq135_sensor':
           return {
-            title: 'Servo SG90 · G18',
-            sub: online ? `${isOpen ? 'MỞ' : 'ĐÓNG'} (${angle}°)` : 'UNKNOWN',
+            title: 'MQ135 · GPIO35',
+            sub: online && telemetry?.air_raw !== undefined ? `${telemetry.air_raw} ADC · ${telemetry.air_quality ?? 'UNKNOWN'}` : 'UNKNOWN',
+            tone: online && telemetry?.air_quality === 'POOR' ? 'border-amber-500/80 bg-amber-950/90 text-amber-200' : 'border-cyan-500/80 bg-slate-900/88 text-cyan-200',
+          };
+        case 'ventilation_fan':
+          return {
+            title: 'Quạt · GPIO19',
+            sub: online && typeof telemetry?.fan === 'boolean' ? telemetry.fan ? 'ON' : 'OFF' : 'UNKNOWN',
+            tone: online && telemetry?.fan ? 'border-cyan-500/80 bg-cyan-950/90 text-cyan-200' : 'border-slate-600/80 bg-slate-900/85 text-slate-200',
+          };
+        case 'valve_servo': {
+          const valveState = telemetry?.valve ?? telemetry?.window;
+          const angle = telemetry?.servo_angle ?? (valveState === 'OPEN' ? 90 : valveState === 'CLOSED' ? 0 : null);
+          const isOpen = online && valveState === 'OPEN';
+          return {
+            title: 'Lệnh van · G18',
+            sub: online && (valveState === 'OPEN' || valveState === 'CLOSED') ? `${isOpen ? 'MỞ' : 'ĐÓNG'} (${angle ?? '--'}°)` : 'UNKNOWN',
             tone: isOpen
               ? 'border-cyan-400/90 bg-cyan-950/90 text-cyan-200'
               : 'border-slate-600/80 bg-slate-900/85 text-slate-200',
@@ -260,7 +273,7 @@ export const GasCheckTwin3D = React.forwardRef<GasCheckTwin3DHandle, GasCheckTwi
         case 'esp32_board':
           return {
             title: 'ESP32 N19',
-            sub: online ? effectiveState : 'OFFLINE',
+            sub: online ? effectiveState : effectiveState === 'STALE' ? 'STALE' : 'OFFLINE',
             tone: !online
               ? 'border-red-500/80 bg-red-950/90 text-red-200'
               : effectiveState === 'DANGER' || effectiveState === 'FAULT'
@@ -272,14 +285,14 @@ export const GasCheckTwin3D = React.forwardRef<GasCheckTwin3DHandle, GasCheckTwi
         case 'led_triad':
           return {
             title: '3 LED · G25-27',
-            sub: testAlarmActive ? 'TEST CHASE' : online ? (telemetry?.led ?? 'OFF') : 'OFF',
+            sub: testAlarmActive && online ? 'TEST CHASE' : online ? (telemetry?.led ?? 'UNKNOWN') : 'UNKNOWN',
             tone: 'border-slate-600/80 bg-slate-900/85 text-slate-100',
           };
         case 'buzzer': {
           const active = online && (Boolean(telemetry?.buzzer) || testAlarmActive);
           return {
             title: 'Buzzer · G23',
-            sub: active ? 'ĐANG HÚ' : 'IM LẶNG',
+            sub: !online ? 'UNKNOWN' : active ? 'ON' : 'OFF',
             tone: active
               ? 'border-red-500/90 bg-red-950/90 text-red-200'
               : 'border-slate-600/80 bg-slate-900/85 text-slate-200',
@@ -363,27 +376,27 @@ export const GasCheckTwin3D = React.forwardRef<GasCheckTwin3DHandle, GasCheckTwi
         )}
 
         {/* Top-Left Live HUD Badge */}
-        <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap items-center gap-2">
+        <div className="pointer-events-none absolute left-3 top-3 flex flex-col items-start gap-2">
           <div
             className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-bold shadow-sm ${statePillClass}`}
           >
             <span className="h-2 w-2 rounded-full bg-current opacity-90" />
-            <span>{testAlarmActive ? 'TEST_ALARM' : effectiveState}</span>
+            <span>{testAlarmActive && !['OFFLINE', 'STALE'].includes(effectiveState) ? 'TEST_ALARM' : effectiveState}</span>
           </div>
 
           <div className="pointer-events-auto hidden sm:inline-flex items-center gap-2 rounded-lg border border-slate-700/70 bg-slate-900/80 px-2.5 py-1 font-mono text-[11px] text-slate-200 backdrop-blur-xs">
             <span>
               MQ2:{' '}
               <strong className="text-cyan-300 tabular-nums">
-                {esp32Online && telemetry ? `${telemetry.gas_raw}` : '--'}
+                {esp32Online && telemetry && !['OFFLINE', 'STALE'].includes(effectiveState) ? `${telemetry.gas_raw} ADC` : '--'}
               </strong>
             </span>
             <span className="text-slate-600">|</span>
             <span>
-              Cửa sổ:{' '}
+              Van gas:{' '}
               <strong className="text-cyan-300 tabular-nums">
-                {esp32Online && telemetry
-                  ? `${telemetry.window} (${telemetry.servo_angle ?? 0}°)`
+                {esp32Online && telemetry && !['OFFLINE', 'STALE'].includes(effectiveState)
+                  ? `${telemetry.valve ?? telemetry.window} (${telemetry.servo_angle ?? '--'}°)`
                   : '--'}
               </strong>
             </span>
@@ -449,31 +462,19 @@ export const GasCheckTwin3D = React.forwardRef<GasCheckTwin3DHandle, GasCheckTwi
             <RotateCw className={`h-3.5 w-3.5 ${autoRotate ? 'animate-spin' : ''}`} />
           </button>
 
-          {compact && onExpandToFullPage ? (
-            <button
-              type="button"
-              onClick={onExpandToFullPage}
-              title="Mở trang Mô hình 3D tương tác toàn diện"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-cyan-600 px-2.5 text-[11px] font-semibold text-white shadow-xs hover:bg-cyan-500 cursor-pointer"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Mở 3D Studio</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleToggleFullscreen}
-              title={isFullscreen ? 'Thoát toàn màn hình' : 'Xem toàn màn hình'}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700/70 bg-slate-900/80 text-slate-200 backdrop-blur-xs hover:bg-slate-800 cursor-pointer"
-            >
-              {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleToggleFullscreen}
+            title={isFullscreen ? 'Thoát toàn màn hình' : 'Xem toàn màn hình'}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700/70 bg-slate-900/80 text-slate-200 backdrop-blur-xs hover:bg-slate-800 cursor-pointer"
+          >
+            {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          </button>
         </div>
 
         {/* Bottom-Left Camera Presets Bar */}
-        <div className="absolute bottom-3 left-3 flex flex-wrap items-center gap-1.5">
-          <div className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/82 p-1 backdrop-blur-xs">
+        <div className="absolute bottom-3 left-3 right-3 flex items-center gap-1.5 overflow-x-auto">
+          <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/82 p-1 backdrop-blur-xs">
             <Camera className="ml-1.5 mr-0.5 h-3.5 w-3.5 text-slate-400 hidden sm:block" />
             {CAMERA_PRESETS.map((preset) => (
               <button
@@ -493,17 +494,17 @@ export const GasCheckTwin3D = React.forwardRef<GasCheckTwin3DHandle, GasCheckTwi
         </div>
 
         {/* Bottom-Right Interactive Hover Hint */}
-        <div className="pointer-events-none absolute bottom-3 right-3 hidden lg:block">
+        <div className="pointer-events-none absolute bottom-14 right-3 hidden lg:block">
           <div className="rounded-lg border border-slate-700/70 bg-slate-900/82 px-2.5 py-1.5 text-[11px] text-slate-200 backdrop-blur-xs">
             {hoveredId ? (
               <span>
                 <strong className="text-cyan-300">{TWIN_COMPONENT_META[hoveredId].nameVi}</strong>
                 {' · '}
-                <span className="text-slate-300">Click để chọn & tương tác</span>
+                <span className="text-slate-300">Chọn để xem thông số</span>
               </span>
             ) : (
               <span className="text-slate-400">
-                Kéo để xoay 360° · Cuộn để thu phóng · Click vào linh kiện để điều khiển
+                Kéo để xoay 360° · Cuộn để thu phóng · Chọn linh kiện để xem thông số
               </span>
             )}
           </div>

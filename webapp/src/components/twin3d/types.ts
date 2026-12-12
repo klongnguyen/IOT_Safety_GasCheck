@@ -2,7 +2,9 @@ export type TwinComponentId =
   | 'gas_cylinder'
   | 'stove'
   | 'mq2_sensor'
-  | 'window_servo'
+  | 'mq135_sensor'
+  | 'ventilation_fan'
+  | 'valve_servo'
   | 'esp32_board'
   | 'led_triad'
   | 'buzzer'
@@ -11,7 +13,8 @@ export type TwinComponentId =
 export type CameraPresetId =
   | 'overview'
   | 'kitchen_mq2'
-  | 'window_servo'
+  | 'valve_servo'
+  | 'air_quality'
   | 'control_panel'
   | 'top_wiring';
 
@@ -43,10 +46,10 @@ export const TWIN_COMPONENT_META: Record<TwinComponentId, TwinComponentMeta> = {
     category: 'environment',
     cameraPreset: 'kitchen_mq2',
     descriptionVi:
-      'Mô hình bình gas dân dụng minh họa nguồn rò rỉ (thân bình, cổ bình, ống dẫn). Theo kiến trúc GasCheck V2, không sử dụng van ngắt điện tử mà tập trung phát hiện sớm và mở thông gió.',
+      'Bình gas mô phỏng nối với van do servo điều khiển, ống dẫn màu cam và bếp. Hệ thống đóng van khi MQ2 báo nguy hiểm; quạt hoạt động theo telemetry.',
     safetyNoteVi:
       'Chỉ dùng mô phỏng tín hiệu ADC trong học tập — tuyệt đối không xả khí gas thật để thử nghiệm phần cứng.',
-    clickHintVi: 'Click để xoay van mô phỏng rò rỉ khí gas (NORMAL → WARNING → DANGER)',
+    clickHintVi: 'Chọn để xem đường dẫn từ bình gas qua van đến bếp',
   },
   stove: {
     id: 'stove',
@@ -72,20 +75,40 @@ export const TWIN_COMPONENT_META: Record<TwinComponentId, TwinComponentMeta> = {
       'Đọc tín hiệu analog liên tục qua chân AO (có mạch chia áp bảo vệ 3.3V vào ADC1 ESP32), lọc nhiễu bằng bộ lọc EMA để chống báo động giả.',
     safetyNoteVi:
       'Giá trị ADC 0–4095 dùng kiểm thử luồng điều khiển theo ngưỡng WARNING/DANGER và phát hiện lỗi cảm biến (FAULT).',
-    clickHintVi: 'Click để xem thông số ADC trực tiếp hoặc giả lập lỗi cảm biến (FAULT)',
+    clickHintVi: 'Chọn để xem tín hiệu ADC và ngưỡng MQ2',
   },
-  window_servo: {
-    id: 'window_servo',
-    nameVi: 'Cửa sổ Thông gió & Servo SG90',
-    subtitleEn: 'SG90 Micro Servo Window Mechanism',
+  mq135_sensor: {
+    id: 'mq135_sensor',
+    nameVi: 'Cảm biến chất lượng không khí MQ135',
+    subtitleEn: 'MQ135 · ADC Simulation Proxy',
+    gpio: 'GPIO35 (ADC1 · 12-bit 0–4095)',
+    category: 'sensor',
+    cameraPreset: 'air_quality',
+    descriptionVi: 'MQ135 được mô phỏng bằng biến trở trong Wokwi. Hiển thị air_raw và trạng thái NORMAL/POOR từ telemetry; ngưỡng POOR 2000 ADC, phục hồi 1800 ADC.',
+    safetyNoteVi: 'ADC là tín hiệu cảm biến, không phải AQI hay ppm. Không quy đổi sang nồng độ chất ô nhiễm.',
+    clickHintVi: 'Chọn để xem MQ135 và trạng thái chất lượng không khí',
+  },
+  ventilation_fan: {
+    id: 'ventilation_fan',
+    nameVi: 'Quạt thông gió tự động',
+    subtitleEn: 'Automatic Ventilation Fan',
+    gpio: 'GPIO19 (Digital · AUTO)',
+    category: 'actuator',
+    cameraPreset: 'air_quality',
+    descriptionVi: 'Cánh quạt và hiệu ứng thông gió chỉ hoạt động khi telemetry báo fan ON. LED xanh dương trong Wokwi đại diện cho quạt.',
+    safetyNoteVi: 'Quạt bật không chứng minh môi trường đã an toàn và không tự làm giảm giá trị ADC trên WebApp.',
+    clickHintVi: 'Chọn để xem trạng thái ON/OFF/UNKNOWN của quạt',
+  },
+  valve_servo: {
+    id: 'valve_servo',
+    nameVi: 'Van gas mô phỏng & Servo SG90',
+    subtitleEn: 'SG90 Simulated Gas Valve',
     gpio: 'GPIO18 (PWM 50Hz · 0° / 90°)',
     category: 'actuator',
-    cameraPreset: 'window_servo',
-    descriptionVi:
-      'Servo SG90 kéo thanh truyền mở cánh cửa sổ mini từ 0° (CLOSED) lên 90° (OPEN) ngay khi hệ thống đạt trạng thái DANGER và giữ mở suốt giai đoạn RECOVERY.',
-    safetyNoteVi:
-      'Khóa an toàn phần cứng: nghiêm cấm đóng cưỡng bức cửa sổ từ Dashboard khi khí gas vẫn ở mức DANGER.',
-    clickHintVi: 'Click để kiểm tra cơ cấu cửa sổ Servo và quy tắc khóa an toàn',
+    cameraPreset: 'valve_servo',
+    descriptionVi: 'Servo mô phỏng van gas LPG: 90° mở, 0° đóng khi MQ2 nguy hiểm. Van giữ đóng sau sự cố và sau reset cảnh báo.',
+    safetyNoteVi: 'Góc servo phản ánh lệnh điều khiển; không có cảm biến xác nhận vị trí van cơ khí. Reset cảnh báo vẫn giữ van đóng. Chỉ mô phỏng học tập.',
+    clickHintVi: 'Xem van gas và chốt giữ đóng',
   },
   esp32_board: {
     id: 'esp32_board',
@@ -111,7 +134,7 @@ export const TWIN_COMPONENT_META: Record<TwinComponentId, TwinComponentMeta> = {
       'Hiển thị trực quan tại chỗ: Xanh (NORMAL), Vàng (WARNING), Đỏ (DANGER), Vàng nhấp nháy (RECOVERY), Đỏ nhấp nháy (FAULT). Mỗi LED có điện trở hạn dòng 220–330Ω riêng.',
     safetyNoteVi:
       'Đèn trạng thái đồng bộ trực tiếp với máy trạng thái ESP32 để người trong phòng nhận biết tức thì.',
-    clickHintVi: 'Click để kiểm tra cụm đèn LED (TEST_ALARM)',
+    clickHintVi: 'Chọn để xem cụm đèn LED theo telemetry',
   },
   buzzer: {
     id: 'buzzer',
@@ -124,7 +147,7 @@ export const TWIN_COMPONENT_META: Record<TwinComponentId, TwinComponentMeta> = {
       'Phát cảnh báo âm thanh tại chỗ: ngắt quãng khi WARNING, hú liên tục khi DANGER, và nhịp báo lỗi khi FAULT.',
     safetyNoteVi:
       'Không cho phép tắt còi cưỡng bức từ giao diện web khi đang có nguy cơ rò rỉ DANGER.',
-    clickHintVi: 'Click để kiểm tra còi báo động hoặc thử cơ chế chặn tắt còi khi DANGER',
+    clickHintVi: 'Chọn để xem trạng thái còi báo động',
   },
   terminal_block: {
     id: 'terminal_block',
@@ -152,7 +175,7 @@ export const CAMERA_PRESETS: CameraPresetConfig[] = [
   {
     id: 'overview',
     labelVi: 'Tổng thể',
-    position: [6.4, 5.4, 6.8],
+    position: [8.0, 6.8, 8.5],
     target: [0, 0.9, 0.1],
   },
   {
@@ -162,10 +185,16 @@ export const CAMERA_PRESETS: CameraPresetConfig[] = [
     target: [-1.85, 1.0, -0.55],
   },
   {
-    id: 'window_servo',
-    labelVi: 'Cửa sổ Servo',
-    position: [2.6, 2.9, 2.2],
-    target: [1.15, 1.95, -2.2],
+    id: 'valve_servo',
+    labelVi: 'Van gas Servo',
+    position: [-0.4, 2.9, 2.5],
+    target: [-2.25, 1.3, 0.1],
+  },
+  {
+    id: 'air_quality',
+    labelVi: 'MQ135 & Quạt',
+    position: [3.7, 3.0, 4.8],
+    target: [0.3, 1.15, -0.35],
   },
   {
     id: 'control_panel',

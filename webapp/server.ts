@@ -23,9 +23,12 @@ async function startServer() {
   app.get('/api/history', (req, res) => {
     const rangeMinutes = Number(req.query.rangeMinutes) || 60;
     const since = Date.now() - rangeMinutes * 60 * 1000;
-    const points = storage.getTelemetryHistory(since, 800);
+    const mode = req.query.mode ?? engine.getSnapshot().mode;
+    if (mode !== 'LIVE' && mode !== 'DEMO') { res.status(400).json({error:'Chế độ lịch sử không hợp lệ.'}); return; }
+    const points = storage.getTelemetryHistory(since, 800, mode);
     res.json({
       rangeMinutes,
+      mode,
       count: points.length,
       points,
     });
@@ -41,9 +44,26 @@ async function startServer() {
     res.json(snapshot);
   });
 
+  app.use('/api/demo', (_req, res, next) => {
+    if (engine.getSnapshot().mode !== 'DEMO') { res.status(400).json({error:'Chỉ sử dụng mô phỏng trong DEMO MODE.'}); return; }
+    next();
+  });
+
+  app.post('/api/demo/new-session', (_req, res) => { res.json(engine.newDemoSession()); });
+
+  app.post('/api/demo/air-adc', (req, res) => {
+    const adc = req.body?.adc;
+    if (typeof adc !== 'number' || !Number.isFinite(adc) || adc < 0 || adc > 4095) {
+      res.status(400).json({error:'Giá trị ADC phải nằm trong khoảng 0–4095.'}); return;
+    }
+    res.json(engine.setDemoAirAdc(adc));
+  });
+
   app.post('/api/demo/scenario', (req, res) => {
     const scenario = req.body?.scenario as DemoPresetScenario;
     const validScenarios: DemoPresetScenario[] = [
+      'AIR_POOR',
+      'GAS_PERSISTENT',
       'NORMAL',
       'WARNING',
       'DANGER',
@@ -63,8 +83,8 @@ async function startServer() {
   });
 
   app.post('/api/demo/adc', (req, res) => {
-    const adc = Number(req.body?.adc);
-    if (Number.isNaN(adc) || adc < 0 || adc > 4095) {
+    const adc = req.body?.adc;
+    if (typeof adc !== 'number' || !Number.isFinite(adc) || adc < 0 || adc > 4095) {
       res.status(400).json({ error: 'Giá trị ADC phải nằm trong khoảng 0–4095.' });
       return;
     }
@@ -97,8 +117,6 @@ async function startServer() {
       'TEST_ALARM',
       'REQUEST_RESET',
       'PING_STATUS',
-      'FORCE_CLOSE_WINDOW',
-      'SILENCE_BUZZER',
     ];
     if (!validCommands.includes(command)) {
       res.status(400).json({ error: 'Lệnh thiết bị không hợp lệ.' });
