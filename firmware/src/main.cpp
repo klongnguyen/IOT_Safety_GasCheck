@@ -140,4 +140,8 @@ void loop() {
                   latched ? "CLOSED" : "OPEN", fan ? "ON" : "OFF",
                   buzzer ? "ON" : "OFF", led);
   }
+  // Yield between checks; sampling still runs every 100 ms.
+  // Avoid a busy loop consuming simulator CPU needed by its network gateway.
+  delay(1);
+
 }

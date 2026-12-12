@@ -13,6 +13,7 @@ private:
   PubSubClient client;
   GasStateManager& stateMgr;
 
+  bool wasMqttConnected = false;
   unsigned long lastReconnectAttempt;
   unsigned long lastTelemetryPublish;
   unsigned long lastStatusHeartbeat;
@@ -31,7 +32,8 @@ public:
     WiFi.begin(DEFAULT_WIFI_SSID, DEFAULT_WIFI_PASS);
 
     client.setBufferSize(768);
-    client.setSocketTimeout(1);
+    client.setSocketTimeout(MQTT_SOCKET_TIMEOUT_SEC);
+    client.setKeepAlive(MQTT_KEEPALIVE_SEC);
     client.setServer(MQTT_BROKER_HOST, MQTT_BROKER_PORT);
     // Callback must be bound via static or lambda wrapper in main
   }
@@ -42,6 +44,12 @@ public:
 
   // Non-blocking loop for maintaining Wi-Fi and MQTT connection
   void loop(unsigned long currentMillis, int filteredADC) {
+    // Report a transition once, including the real MQTT error code.
+    if (wasMqttConnected && !client.connected()) {
+      Serial.printf("[MQTT] LOST at %lus | rc=%d | WiFi=%d (-3=TCP lost, -4=timeout)\r\n",
+                    millis()/1000, client.state(), (int)WiFi.status());
+      wasMqttConnected = false;
+    }
     // 1. Check Wi-Fi Status
     if (WiFi.status() != WL_CONNECTED) {
       if (currentMillis - lastReconnectAttempt >= MQTT_RECONNECT_INTERVAL_MS) {
@@ -57,6 +65,8 @@ public:
       if (currentMillis - lastReconnectAttempt >= MQTT_RECONNECT_INTERVAL_MS) {
         lastReconnectAttempt = currentMillis;
         reconnectMqtt();
+        // DNS/TCP may take longer than the backoff; do not retry immediately.
+        lastReconnectAttempt = millis();
       }
     } else {
       client.loop(); // Process incoming MQTT packets
@@ -78,6 +88,7 @@ public:
     
     String clientId = String(DEVICE_ID) + "-" + String(random(0xffff), HEX);
     if (client.connect(clientId.c_str(), lwtTopic, 1, true, lwtPayload)) {
+      wasMqttConnected = true;
       Serial.println("[MQTT] Ket noi thanh cong! Client ID: " + clientId);
 
       // Publish Online Status
