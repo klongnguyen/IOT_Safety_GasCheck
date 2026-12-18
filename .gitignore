@@ -16,6 +16,8 @@ simulation/firmware.elf
 # Environment & Private data
 .env
 .env.local
+firmware/include/secrets.h
+nodered/flows_cred.json
 .data/
 .aistudio/
 

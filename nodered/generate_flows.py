@@ -11,16 +11,24 @@ flows = [
     {
         "id": "mqtt_broker_hivemq",
         "type": "mqtt-broker",
-        "name": "HiveMQ Public Broker",
-        "broker": "broker.hivemq.com",
-        "port": "1883",
+        "name": "HiveMQ Cloud",
+        "broker": "wittytawny-b506545c.a01.euc1.aws.hivemq.cloud",
+        "port": "8883",
         "clientid": "nodered_n19_middleware",
         "autoConnect": True,
-        "usetls": False,
+        "usetls": True,
+        "tls": "tls_hivemq",
         "protocolVersion": "4",
         "keepalive": "60",
         "cleansession": True,
         "autoUnsubscribe": True
+    },
+    {
+        "id": "tls_hivemq",
+        "type": "tls-config",
+        "name": "HiveMQ Cloud TLS (CA he thong)",
+        "verifyservercert": True,
+        "servername": "wittytawny-b506545c.a01.euc1.aws.hivemq.cloud"
     },
     # UI Base config
     {

@@ -11,7 +11,7 @@ Bản cập nhật 12/12/2026 cho **mô phỏng học tập**, bối cảnh căn
 - Đóng van giúp mô phỏng ngắt nguồn cấp khi rò ở dây dẫn, mối nối hoặc bếp. Rò ở **thân bình hoặc chính van khóa** có thể vẫn tiếp diễn: không suy diễn “van đóng = hết rò”.
 - Không có cảm biến phản hồi vị trí van. Trường `valve` là trạng thái điều khiển mô phỏng, không xác nhận cơ khí đóng thành công.
 - Không tự mở lại van khi ADC giảm hoặc khi REQUEST_RESET. Chốt giữ đóng tồn tại trong phiên chạy; khởi động lại mô phỏng khởi tạo phiên mới với van mở. Không triển khai thực tế.
-- Broker vẫn là `broker.hivemq.com:1883`, không đổi xác thực hoặc TLS, giữ nguyên bốn topic `gascheck/n19/{telemetry,event,status,cmd}`.
+- Broker là **HiveMQ Cloud** `wittytawny-b506545c.a01.euc1.aws.hivemq.cloud:8883` (TLS + user/pass `gascheck_n19`; mật khẩu hỏi nhóm trưởng, điền vào file local gitignore — xem `docs/TEAM_QUICKSTART.md`), giữ nguyên bốn topic `gascheck/n19/{telemetry,event,status,cmd}`.
 
 ## Chạy nhanh trong VS Code
 

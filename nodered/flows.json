@@ -9,16 +9,24 @@
   {
     "id": "mqtt_broker_hivemq",
     "type": "mqtt-broker",
-    "name": "HiveMQ Public Broker",
-    "broker": "broker.hivemq.com",
-    "port": "1883",
+    "name": "HiveMQ Cloud",
+    "broker": "wittytawny-b506545c.a01.euc1.aws.hivemq.cloud",
+    "port": "8883",
     "clientid": "nodered_n19_middleware",
     "autoConnect": true,
-    "usetls": false,
+    "usetls": true,
+    "tls": "tls_hivemq",
     "protocolVersion": "4",
     "keepalive": "60",
     "cleansession": true,
     "autoUnsubscribe": true
+  },
+  {
+    "id": "tls_hivemq",
+    "type": "tls-config",
+    "name": "HiveMQ Cloud TLS (CA he thong)",
+    "verifyservercert": true,
+    "servername": "wittytawny-b506545c.a01.euc1.aws.hivemq.cloud"
   },
   {
     "id": "ui_tab_main",

@@ -189,7 +189,7 @@ export class GasCheckEngine {
       this.mqttClient = mqtt.connect(brokerUrl, {
         username,
         password,
-        connectTimeout: 5000,
+        connectTimeout: 30000, // HiveMQ Cloud qua TLS: mang cham cho DNS+TCP+TLS co the > 5s
         reconnectPeriod: 8000,
         clientId: `gascheck-web-backend-${Math.random().toString(16).slice(2, 8)}`,
       });

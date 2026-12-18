@@ -8,3 +8,15 @@
 6. Báo cáo kiểm thử tại `docs/TEST_REPORT.md`; kiến trúc và giới hạn tại README gốc.
 
 Không có linh kiện thật, không mở van tự động sau sự cố, ADC không phải ppm/AQI. Các báo cáo tuần là lịch sử thiết kế.
+
+## Cấu hình HiveMQ Cloud (làm 1 lần, mật khẩu hỏi nhóm trưởng — KHÔNG commit)
+
+Broker: `wittytawny-b506545c.a01.euc1.aws.hivemq.cloud:8883` (TLS), user `gascheck_n19`. Host/user đã nằm sẵn trong code, mỗi người chỉ điền **mật khẩu** vào 3 file local (đều đã gitignore):
+
+| Thành phần | Copy từ | Điền |
+|---|---|---|
+| Firmware/Wokwi | `firmware/include/secrets.h.example` → `secrets.h` | `HIVEMQ_PASS` |
+| WebApp | `webapp/.env.example` → `webapp/.env` | `MQTT_PASSWORD` |
+| Node-RED | `nodered/.env.example` → `nodered/.env` | `HIVEMQ_PASS` |
+
+Chạy: Wokwi như bước 1; `cd webapp && npm install && npm run dev`; `powershell -ExecutionPolicy Bypass -File nodered\start-nodered.ps1` (chạy thẳng `nodered/flows.json`, không cần import; editor http://localhost:1880, dashboard /ui). MQTTX: host trên, `mqtts://`, 8883, bật SSL/TLS. Mỗi client phải có Client ID khác nhau.

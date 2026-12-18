@@ -20,7 +20,8 @@ Bạn có thể dùng 1 trong 2 cách:
 2. Điền các thông số kết nối chính xác như sau:
    - **Name:** `N19-GasCheck-Test`
    - **Client ID:** Bấm nút mũi tên xoay tròn để tạo tự động (hoặc để mặc định).
-   - **Host:** `broker.hivemq.com`
+   - **Host:** `wittytawny-b506545c.a01.euc1.aws.hivemq.cloud` (Protocol `mqtts://`, Port `8883`, bật SSL/TLS, Username `gascheck_n19` + mật khẩu)
+   - (cũ, HiveMQ Public: `broker.hivemq.com`)
    - **Port:** `1883` (nếu dùng MQTTX Web trình duyệt, chọn Protocol `ws://` hoặc `wss://` với host `broker.hivemq.com`, Port `8083` hoặc `8884`).
    - Các mục khác (Username, Password): Để trống.
 3. Bấm **Connect** (nút màu xanh lá ở góc phải trên).

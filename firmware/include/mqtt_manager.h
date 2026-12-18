@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 #include "config.h"
@@ -9,7 +10,7 @@
 
 class MqttNetworkManager {
 private:
-  WiFiClient espClient;
+  WiFiClientSecure espClient;
   PubSubClient client;
   GasStateManager& stateMgr;
 
@@ -31,6 +32,8 @@ public:
     WiFi.mode(WIFI_STA);
     WiFi.begin(DEFAULT_WIFI_SSID, DEFAULT_WIFI_PASS);
 
+    // shortcut: setInsecure() bo qua kiem tra chung chi server (du cho Wokwi/do an). Production: espClient.setCACert(ISRG Root X1).
+    espClient.setInsecure();
     client.setBufferSize(768);
     client.setSocketTimeout(MQTT_SOCKET_TIMEOUT_SEC);
     client.setKeepAlive(MQTT_KEEPALIVE_SEC);
@@ -87,7 +90,7 @@ public:
     const char* lwtPayload = "{\"device_id\":\"" DEVICE_ID "\",\"status\":\"offline\"}";
     
     String clientId = String(DEVICE_ID) + "-" + String(random(0xffff), HEX);
-    if (client.connect(clientId.c_str(), lwtTopic, 1, true, lwtPayload)) {
+    if (client.connect(clientId.c_str(), HIVEMQ_USER, HIVEMQ_PASS, lwtTopic, 1, true, lwtPayload)) {
       wasMqttConnected = true;
       Serial.println("[MQTT] Ket noi thanh cong! Client ID: " + clientId);
 

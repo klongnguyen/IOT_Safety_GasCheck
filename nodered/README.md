@@ -104,7 +104,7 @@ Flow bao gồm 4 nhóm chức năng chính thể hiện đúng chuẩn **Tầng 
 3. Chụp ảnh cột Debug bên phải hiển thị Rule 1 (Escalation) hoặc Rule 2 (Chặn reset khi gas cao).
 ## Cập nhật nghiệp vụ 12/12/2026
 
-Flow hiện hành giữ HiveMQ Public và topic cũ. UI cơ cấu nay hiển thị **van gas, quạt và MQ135 ADC**. DANGER gửi cảnh báo khẩn; MQ135 POOR gửi AIR_POOR; gas còn nguy hiểm sau đóng van gửi cảnh báo kéo dài ở telemetry thứ ba, nhắc lại sau khoảng 60 giây. Không tự giả định đã hết rò.
+Flow dùng **HiveMQ Cloud** (TLS 8883, user/pass) và topic cũ; chạy bằng `nodered/start-nodered.ps1` (xem `docs/TEAM_QUICKSTART.md`). UI cơ cấu nay hiển thị **van gas, quạt và MQ135 ADC**. DANGER gửi cảnh báo khẩn; MQ135 POOR gửi AIR_POOR; gas còn nguy hiểm sau đóng van gửi cảnh báo kéo dài ở telemetry thứ ba, nhắc lại sau khoảng 60 giây. Không tự giả định đã hết rò.
 
 Telegram dùng biến môi trường của **tiến trình Node-RED**, không phải .env của WebApp:
 
