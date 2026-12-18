@@ -181,15 +181,15 @@ export class GasCheckEngine {
   }
 
   private initMqttClient(): void {
-    const brokerUrl = process.env.MQTT_BROKER_URL || 'mqtt://broker.hivemq.com:1883';
-    const username = process.env.MQTT_USERNAME || undefined;
+    const brokerUrl = process.env.MQTT_BROKER_URL || 'mqtts://wittytawny-b506545c.a01.euc1.aws.hivemq.cloud:8883';
+    const username = process.env.MQTT_USERNAME || 'gascheck_n19';
     const password = process.env.MQTT_PASSWORD || undefined;
 
     try {
       this.mqttClient = mqtt.connect(brokerUrl, {
         username,
         password,
-        connectTimeout: 5000,
+        connectTimeout: 30000, // HiveMQ Cloud qua TLS: mang cham cho DNS+TCP+TLS co the > 5s
         reconnectPeriod: 8000,
         clientId: `gascheck-web-backend-${Math.random().toString(16).slice(2, 8)}`,
       });
@@ -827,7 +827,7 @@ export class GasCheckEngine {
       },
       mqttStatus: {
         connected: mqttConnected,
-        brokerUrl: process.env.MQTT_BROKER_URL || 'mqtt://broker.hivemq.com:1883',
+        brokerUrl: process.env.MQTT_BROKER_URL || 'mqtts://wittytawny-b506545c.a01.euc1.aws.hivemq.cloud:8883',
         lastMessageAt: isDemo ? activeTelemetry?.timestamp ?? null : this.mqttLastMessageAt,
         reconnectCount: isDemo ? 0 : this.mqttReconnectCount,
         subscribedTopics: [MQTT_TOPICS.telemetry, MQTT_TOPICS.event, MQTT_TOPICS.status],

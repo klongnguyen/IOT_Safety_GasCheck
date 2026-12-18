@@ -1,6 +1,6 @@
 # MQTT — GasCheck 12/12/2026
 
-Broker giữ nguyên `broker.hivemq.com:1883`, không TLS/xác thực. Device `n19-gascheck-01`.
+Broker HiveMQ Cloud `wittytawny-b506545c.a01.euc1.aws.hivemq.cloud:8883`, TLS + user/pass `gascheck_n19`. Device `n19-gascheck-01`.
 
 | Topic | Chiều | Nội dung |
 |---|---|---|

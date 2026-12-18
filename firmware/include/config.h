@@ -57,9 +57,16 @@
 #define DEFAULT_WIFI_SSID           "Wokwi-GUEST"
 #define DEFAULT_WIFI_PASS           ""
 
-// Public MQTT Broker for testing and demonstration
-#define MQTT_BROKER_HOST            "broker.hivemq.com"
-#define MQTT_BROKER_PORT            1883
+// HiveMQ Cloud (TLS 8883 + username/password). Host/user khong bi mat nen de o day;
+// MAT KHAU nam trong firmware/include/secrets.h (gitignore) - copy tu secrets.h.example.
+#define MQTT_BROKER_HOST            "wittytawny-b506545c.a01.euc1.aws.hivemq.cloud"
+#define MQTT_BROKER_PORT            8883
+#define HIVEMQ_USER                 "gascheck_n19"
+#if __has_include("secrets.h")
+#include "secrets.h"            // dinh nghia HIVEMQ_PASS
+#else
+#define HIVEMQ_PASS ""          // thieu secrets.h: native test van build, nhung ket noi MQTT se bi tu choi
+#endif
 #define DEVICE_ID                   "n19-gascheck-01"
 
 // MQTT Topic Map

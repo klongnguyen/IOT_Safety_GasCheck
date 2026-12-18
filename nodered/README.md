@@ -104,7 +104,7 @@ Flow bao gồm 4 nhóm chức năng chính thể hiện đúng chuẩn **Tầng 
 3. Chụp ảnh cột Debug bên phải hiển thị Rule 1 (Escalation) hoặc Rule 2 (Chặn reset khi gas cao).
 ## Cập nhật nghiệp vụ 12/12/2026
 
-Flow hiện hành giữ HiveMQ Public và topic cũ. UI cơ cấu nay hiển thị **van gas, quạt và MQ135 ADC**. DANGER gửi cảnh báo khẩn; MQ135 POOR gửi AIR_POOR; gas còn nguy hiểm sau đóng van gửi cảnh báo kéo dài ở telemetry thứ ba, nhắc lại sau khoảng 60 giây. Không tự giả định đã hết rò.
+Flow dùng **HiveMQ Cloud** (TLS 8883, user/pass) và topic cũ; chạy bằng `nodered/start-nodered.ps1` (xem `docs/TEAM_QUICKSTART.md`). UI cơ cấu nay hiển thị **van gas, quạt và MQ135 ADC**. DANGER gửi cảnh báo khẩn; MQ135 POOR gửi AIR_POOR; gas còn nguy hiểm sau đóng van gửi cảnh báo kéo dài ở telemetry thứ ba, nhắc lại sau khoảng 60 giây. Không tự giả định đã hết rò.
 
 Telegram dùng biến môi trường của **tiến trình Node-RED**, không phải .env của WebApp:
 
@@ -129,23 +129,14 @@ Reset chỉ gửi khi telemetry còn mới (<45 giây), trạng thái RECOVERY, 
 
 Đã Deploy bản vá vào runtime local và thử nút Test còi: quan sát MQTT nhận TEST_ALARM, ESP32 trả EXECUTING và telemetry buzzer=true rồi false. Chưa đánh giá âm thanh loa thực tế. Đối chiếu phản hồi theo device+command; firmware chưa echo request_id nên không phân biệt tuyệt đối phản hồi cũ bị trễ nhưng cùng loại lệnh. Retained event bị bỏ qua.
 Lần thử Reset trên Dashboard trong lượt này đã hiện timeout; chưa nhận phản hồi xác nhận nên không khẳng định reset thực tế thành công. Khi kết nối MQTT chập chờn, cần thử lại sau khi Wokwi có telemetry mới.
-## Node-RED kẹt connecting do IPv6 — 12/12/2026
+## Kết nối HiveMQ Cloud sau khi tích hợp
 
-Đã quan sát tiến trình Node-RED ở TCP SYN_SENT tới địa chỉ IPv6 của broker, trong khi backend WebApp có kết nối IPv4 ESTABLISHED và nhận telemetry mới. Khi cấu hình riêng runtime Node-RED tới một địa chỉ IPv4 vừa phân giải của cùng broker HiveMQ Public, MQTT chuyển connected và telemetry cập nhật lại. Không chuyển broker riêng, không đổi topic/TLS/xác thực.
+Flow hiện hành dùng `wittytawny-b506545c.a01.euc1.aws.hivemq.cloud:8883`, TLS và user `gascheck_n19`. Client ID để trống để Node-RED tự sinh ID riêng. Không dùng địa chỉ IP public tạm thời của phiên cũ: TLS cần hostname Cloud.
 
-Địa chỉ IPv4 dùng trong runtime là giải pháp tạm cho phiên mạng hiện tại, không hardcode vào flows.json trong repository vì DNS broker có thể thay đổi. Flow chuẩn vẫn dùng broker.hivemq.com; Client ID để trống để Node-RED tự tạo ID riêng, tránh đụng ID trên broker public.
+1. Copy `nodered/.env.example` thành `nodered/.env`, điền `HIVEMQ_PASS`; Telegram là tùy chọn.
+2. Dừng riêng Node-RED cũ nếu đang dùng cổng 1880, giữ WebApp 3000 chạy.
+3. Từ repo root chạy `./nodered/start-nodered.ps1`. Script nạp cấu hình riêng, ghi credential local và mở flow của repository. `start-node-red.ps1` là alias của cùng script.
 
-Để chạy những phiên sau theo hostname và ưu tiên IPv4:
+Launcher giữ ưu tiên IPv4 trong tiến trình con, kiểm tra cổng 1880 để không chạy trùng và giữ biến Telegram hiện có nếu `.env` không ghi đè. Script không tự dừng bất kỳ tiến trình nào.
 
-1. Dừng riêng Node-RED đang chạy, giữ WebApp cổng3000.
-2. Trong cùng PowerShell có các biến Telegram, từ repo root chạy `./nodered/start-node-red.ps1`.
-3. Trong cấu hình MQTT broker của Node-RED, đặt Server trở lại `broker.hivemq.com`, port1883, rồi Deploy. Không thay toàn bộ flow hiện có nếu có cấu hình riêng.
-
-Launcher dùng NODE_OPTIONS=--dns-result-order=ipv4first chỉ cho tiến trình con, kiểm tra cổng1880 để không chạy trùng, không dừng tiến trình có sẵn và giữ biến môi trường Telegram của PowerShell đang dùng. Đã kiểm tra cú pháp và đường dẫn entry point trên máy; chưa restart tiến trình Node-RED hiện tại bằng launcher vì cần giữ môi trường phiên đang chạy.
-
-WebApp cũng đã sửa banner khẩn cấp: chỉ hiển thị khi trạng thái hiện tại DANGER/FAULT. Cảnh báo lịch sử chưa reset vẫn được giữ trong lịch sử; RECOVERY không còn mang tiêu đề DANGER chỉ vì bản ghi cũ.
-## Hiển thị dữ liệu cũ rõ ràng
-
-Dashboard bổ sung dòng tuổi telemetry (MỚI / QUÁ HẠN / CHƯA NHẬN), cập nhật theo watchdog; trạng thái cảm biến ghi rõ là trạng thái nhận gần nhất. Không coi giá trị 843 ADC giữ trên màn hình là bằng chứng đang online. Watchdog của flow chuẩn thống nhất ngưỡng45 giây với interlock; bản runtime đang dùng giữ ngưỡng45 giây đã có.
-
-Sau khắc phục IPv4 đã quan sát MQTT của Node-RED connected và telemetry mới. Ở lần kiểm tra sau đó, ESP32 ngừng gửi >100 giây và cả backend WebApp cũng OFFLINE; trường hợp này chặn nút điều khiển là đúng. Không bảo đảm phiên mô phỏng luôn có mạng. Bộ test hiện có 21 tests WebApp và 10 tests Node-RED đạt; production build đạt. Thay đổi này chưa commit/push.
+Các kết quả thử trên broker public trước đây chỉ là lịch sử. Phiên Cloud cần xác minh lại end-to-end sau khi điền mật khẩu. Web vẫn hiển thị cảnh báo khẩn theo trạng thái hiện tại DANGER/FAULT; kết quả lệnh hoàn tất tự ẩn sau 10 giây.
