@@ -65,3 +65,12 @@ Mở firmware/ trong VS Code và chạy Wokwi: Start Simulator. File .bin/.elf �
 - Chưa Deploy flow trong runtime Node-RED và chưa kiểm tra giao nhận end-to-end Wokwi → HiveMQ → Node-RED/WebApp.
 - Chưa gửi/nhận Telegram thật vì không có TELEGRAM_BOT_TOKEN và TELEGRAM_CHAT_ID trong môi trường hiện tại. Đã kiểm thử logic tạo HTTP POST, nội dung cảnh báo, chống spam và nhánh thiếu cấu hình, với giá trị giả; không gọi Telegram bằng token giả.
 - Không có linh kiện thực; không kiểm định cảm biến, van, quạt, nguồn điện hoặc tiêu chuẩn an toàn gas. ADC không phải ppm/AQI. Chốt van chỉ nằm trong RAM và khởi tạo lại khi bắt đầu phiên mô phỏng mới.
+
+
+## Tích hợp PR #2 với cấu hình HiveMQ Cloud
+
+Đã giải quyết conflict `nodered/flows.json` và `nodered/generate_flows.py`: giữ Cloud hostname, TLS 8883, credential local; Client ID Node-RED tự sinh. Toàn bộ function Node-RED của nhánh trước được đối chiếu và giữ nguyên. Generator tái tạo đúng flows.json, bao gồm nhãn còi RECOVERY. Firmware giữ PWM buzzer riêng timer servo; web giữ thông báo lệnh tự ẩn sau 10 giây.
+
+Kiểm thử trên bản tích hợp: 23 test web, TypeScript và build web; 10 test Node-RED; FSM native (còi PWM, test hết hạn, chốt van, an toàn cục bộ); cú pháp hai launcher PowerShell. TLS handshake từ máy tính tới host Cloud port 8883 thành công (TLS 1.3).
+
+Chưa xác minh đăng nhập MQTT Cloud, telemetry Wokwi → Cloud → web/Node-RED, downlink và gửi Telegram thực tế trên Cloud: máy local chưa được điền mật khẩu. TLS handshake không thay thế kiểm thử xác thực MQTT hay kết nối từ Wokwi. Không dừng web 3000 hoặc chuyển broker của runtime đang chạy trong lượt tích hợp này. Cần điền ba file cấu hình local theo TEAM_QUICKSTART, build/chạy lại và thử end-to-end.

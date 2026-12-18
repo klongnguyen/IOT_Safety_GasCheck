@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 flows = [
     {
@@ -14,7 +15,7 @@ flows = [
         "name": "HiveMQ Cloud",
         "broker": "wittytawny-b506545c.a01.euc1.aws.hivemq.cloud",
         "port": "8883",
-        "clientid": "nodered_n19_middleware",
+        "clientid": "",
         "autoConnect": True,
         "usetls": True,
         "tls": "tls_hivemq",
@@ -128,6 +129,7 @@ node.status({ fill: 'green', shape: 'dot', text: data.state + ' · ' + data.gas_
 flow.set('currentGas', data.gas_filtered || data.gas_raw || 0);
 flow.set('currentState', data.state || 'UNKNOWN');
 flow.set('currentAir', data.air_raw);
+flow.set('currentAirQuality', data.air_quality || 'UNKNOWN');
 flow.set('currentRawGas', data.gas_raw);
 flow.set('lastTelemetryTime', Date.now());
 flow.set('windowStatus', data.window || 'UNKNOWN');
@@ -135,9 +137,9 @@ flow.set('buzzerStatus', data.buzzer ? 'ON' : 'OFF');
 
 // Tao cac message rieng cho Dashboard va Debug
 var msgGas = { payload: data.gas_filtered, topic: 'gas' };
-var msgState = { payload: 'Trang thai: ' + data.state, topic: 'state' };
+var msgState = { payload: 'Trang thai nhan gan nhat: ' + data.state, topic: 'state' };
 var msgWindow = { payload: 'Van gas: ' + (data.valve || data.window) + ' | Quat: ' + data.fan + ' | MQ135: ' + data.air_raw + ' ADC (' + data.air_quality + ')' , topic: 'window' };
-var msgBuzzer = { payload: 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };
+var msgBuzzer = { payload: data.state === 'RECOVERY' ? 'Còi nhắc ngắt quãng' : 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };
 
 return [msg, msgGas, msgState, msgWindow, msgBuzzer];""",
         "outputs": 5,
@@ -478,11 +480,11 @@ if (!lastTime) {
 
 var diff = Date.now() - lastTime;
 var wasOffline = flow.get('deviceOffline') || false;
-if (diff > 10000) {
+if (diff > 45000) {
     var info = {
         alert: 'DEVICE_OFFLINE',
         severity: 'FAULT',
-        message: 'Thiet bi mat tin hieu qua 10 giay! Kiem tra nguon hoac Wi-Fi.',
+        message: 'Thiet bi mat tin hieu qua 45 giay! Kiem tra nguon hoac Wi-Fi.',
         last_seen_sec_ago: Math.round(diff / 1000)
     };
     node.status({ fill: 'red', shape: 'dot', text: 'OFFLINE ' + info.last_seen_sec_ago + 's' });
@@ -741,6 +743,31 @@ return null;"""
 for item in flows:
     if item.get('id') == 'node_json_telemetry':
         item['wires'][0].append('node_fn_air_alert')
+
+# Explicit UI feedback for command dispatch and matching ESP32 responses.
+command_dir = Path(__file__).parent / 'functions'
+for item in flows:
+    if item.get('id') == 'node_fn_safety_interlock_check':
+        item['name'] = 'Dashboard command interlock + pending/timeout'
+        item['func'] = (command_dir / 'dashboard_command.js').read_text(encoding='utf-8-sig')
+        item['wires'][1] = ['ui_text_command_result', 'ui_toast_command']
+    if item.get('id') == 'ui_btn_test_alarm':
+        item['wires'] = [['node_fn_safety_interlock_check']]
+    if item.get('id') == 'node_json_event':
+        item['wires'][0].append('node_fn_command_feedback')
+flows.extend([
+    {'id':'node_fn_command_feedback','type':'function','z':'tab_gascheck','name':'ESP32 command result','func':(command_dir/'dashboard_reply.js').read_text(encoding='utf-8-sig'),'outputs':1,'noerr':0,'x':600,'y':340,'wires':[['ui_text_command_result','ui_toast_command']]},
+    {'id':'ui_text_command_result','type':'ui_text','z':'tab_gascheck','group':'ui_group_control','order':3,'width':'6','height':'3','name':'Command feedback','label':'Kết quả lệnh','format':'{{msg.payload}}','layout':'col-center','x':1140,'y':360,'wires':[]},
+    {'id':'ui_toast_command','type':'ui_toast','z':'tab_gascheck','name':'Command feedback toast','position':'top right','displayTime':'6','highlight':'#0284c7','sendall':True,'outputs':0,'ok':'OK','cancel':'','raw':False,'topic':'Kết quả điều khiển','x':1150,'y':400,'wires':[]}
+])
+
+# Keep cached sensor values visibly distinguished from current liveness.
+for item in flows:
+    if item.get('id') == 'node_fn_watchdog': item['wires'][0].append('node_fn_dashboard_liveness')
+flows.extend([
+    {'id':'node_fn_dashboard_liveness','type':'function','z':'tab_gascheck','name':'Dashboard telemetry age','func':(command_dir/'dashboard_liveness.js').read_text(encoding='utf-8-sig'),'outputs':1,'noerr':0,'x':700,'y':560,'wires':[['ui_text_liveness']]},
+    {'id':'ui_text_liveness','type':'ui_text','z':'tab_gascheck','group':'ui_group_actuators','order':4,'width':'6','height':'2','name':'Telemetry freshness','label':'','format':'{{msg.payload}}','layout':'col-center','x':1100,'y':560,'wires':[]}
+])
 
 with open("nodered/flows.json", "w", encoding="utf-8") as f:
     json.dump(flows, f, indent=2, ensure_ascii=False)

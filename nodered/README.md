@@ -117,3 +117,26 @@ node-red
 Mở chat với bot và nhấn Start trước khi thử. Import flows.json, Deploy rồi chạy Wokwi, tăng MQ2 qua 2500 ADC. Kiểm tra node debug Telegram và tin nhắn trong chat. Không gửi token lên repository. Chưa có token/chat ID thì flow vẫn hiển thị Dashboard, không gửi Telegram.
 
 Kiểm thử logic không cần bot thật: `node --test tests/nodered.test.mjs` từ repo root. Kiểm thử này không chứng minh Telegram đã nhận được tin hoặc Node-RED đã Deploy. Nếu sửa generator, tái tạo flow bằng `python nodered/generate_flows.py` từ repo root.
+## Phản hồi hai nút điều khiển — cập nhật 12/12/2026
+
+Cả Reset và Test còi đi qua một bộ điều phối lệnh. Dashboard có dòng Kết quả lệnh và thông báo nổi: đang gửi/chờ ESP32, chấp nhận/từ chối, hoặc timeout 10 giây. Gửi MQTT không được coi là ESP32 đã xác nhận.
+
+Reset chỉ gửi khi telemetry còn mới (<45 giây), trạng thái RECOVERY, MQ2 raw/filtered trong (25,1300), MQ135 có trạng thái NORMAL. Lệnh thử còi được chặn khi đang DANGER hoặc chưa có dữ liệu mới. Reset không mở lại van.
+
+- `python nodered/generate_flows.py` tạo flow chuẩn từ source, gồm hai function trong `nodered/functions/`.
+- `node --test tests/nodered.test.mjs tests/nodered-commands.test.mjs`: 9 kiểm thử logic.
+- `python nodered/deploy_command_feedback.py`: cập nhật riêng các node điều khiển/phản hồi vào Node-RED local cổng1880, có backup ở E:/CodexBuildCache/nodered và kiểm tra revision để tránh ghi đè thay đổi đồng thời. Không thay thế các flow/broker/Telegram khác.
+
+Đã Deploy bản vá vào runtime local và thử nút Test còi: quan sát MQTT nhận TEST_ALARM, ESP32 trả EXECUTING và telemetry buzzer=true rồi false. Chưa đánh giá âm thanh loa thực tế. Đối chiếu phản hồi theo device+command; firmware chưa echo request_id nên không phân biệt tuyệt đối phản hồi cũ bị trễ nhưng cùng loại lệnh. Retained event bị bỏ qua.
+Lần thử Reset trên Dashboard trong lượt này đã hiện timeout; chưa nhận phản hồi xác nhận nên không khẳng định reset thực tế thành công. Khi kết nối MQTT chập chờn, cần thử lại sau khi Wokwi có telemetry mới.
+## Kết nối HiveMQ Cloud sau khi tích hợp
+
+Flow hiện hành dùng `wittytawny-b506545c.a01.euc1.aws.hivemq.cloud:8883`, TLS và user `gascheck_n19`. Client ID để trống để Node-RED tự sinh ID riêng. Không dùng địa chỉ IP public tạm thời của phiên cũ: TLS cần hostname Cloud.
+
+1. Copy `nodered/.env.example` thành `nodered/.env`, điền `HIVEMQ_PASS`; Telegram là tùy chọn.
+2. Dừng riêng Node-RED cũ nếu đang dùng cổng 1880, giữ WebApp 3000 chạy.
+3. Từ repo root chạy `./nodered/start-nodered.ps1`. Script nạp cấu hình riêng, ghi credential local và mở flow của repository. `start-node-red.ps1` là alias của cùng script.
+
+Launcher giữ ưu tiên IPv4 trong tiến trình con, kiểm tra cổng 1880 để không chạy trùng và giữ biến Telegram hiện có nếu `.env` không ghi đè. Script không tự dừng bất kỳ tiến trình nào.
+
+Các kết quả thử trên broker public trước đây chỉ là lịch sử. Phiên Cloud cần xác minh lại end-to-end sau khi điền mật khẩu. Web vẫn hiển thị cảnh báo khẩn theo trạng thái hiện tại DANGER/FAULT; kết quả lệnh hoàn tất tự ẩn sau 10 giây.

@@ -67,6 +67,21 @@ private:
   bool testAlarmOn;
   unsigned long testAlarmUntil;
 
+  // Piezo needs an audio waveform. On the pinned ESP32 core, channel 2 uses
+  // timer 1, separate from the servo's channel 0 / timer 0 at 50 Hz.
+  static constexpr int BUZZER_LEDC_CH = 2;
+  static constexpr int BUZZER_LEDC_FREQ = 2000;
+  static constexpr int BUZZER_LEDC_RES = 10;
+
+  void setBuzzerOutput(bool enabled) {
+    const int duty = enabled ? (1 << (BUZZER_LEDC_RES - 1)) : 0;
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
+    ledcWrite(PIN_BUZZER, duty);
+#else
+    ledcWrite(BUZZER_LEDC_CH, duty);
+#endif
+  }
+
 public:
   GasStateManager() : 
     currentState(STATE_NORMAL),
@@ -117,6 +132,15 @@ public:
   #endif
 #endif
     setValve(SERVO_VALVE_OPEN);
+
+    // Hardware PWM keeps sounding between loop iterations without blocking safety.
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
+    ledcAttachChannel(PIN_BUZZER, BUZZER_LEDC_FREQ, BUZZER_LEDC_RES, BUZZER_LEDC_CH);
+#else
+    ledcSetup(BUZZER_LEDC_CH, BUZZER_LEDC_FREQ, BUZZER_LEDC_RES);
+    ledcAttachPin(PIN_BUZZER, BUZZER_LEDC_CH);
+#endif
+    setBuzzerOutput(false);
 
     // Prime filter with initial reading
     int initVal = analogRead(PIN_POT_GAS);
@@ -264,10 +288,10 @@ public:
     if (testAlarmOn) {
       if ((long)(currentMillis - testAlarmUntil) >= 0) {
         testAlarmOn = false;
-        digitalWrite(PIN_BUZZER, LOW);
+        setBuzzerOutput(false);
         Serial.println("[COMMAND] Test Alarm ket thuc.");
       } else {
-        digitalWrite(PIN_BUZZER, HIGH);
+        setBuzzerOutput(true);
         buzzerActive = true;
       }
     }
@@ -275,7 +299,7 @@ public:
     if (!testAlarmOn) switch (currentState) {
       case STATE_NORMAL:
         buzzerActive = false;
-        digitalWrite(PIN_BUZZER, LOW);
+        setBuzzerOutput(false);
         break;
 
       case STATE_WARNING:
@@ -284,13 +308,13 @@ public:
           if (currentMillis - lastBuzzerToggle >= 300) {
             buzzerState = false;
             lastBuzzerToggle = currentMillis;
-            digitalWrite(PIN_BUZZER, LOW);
+            setBuzzerOutput(false);
           }
         } else {
           if (currentMillis - lastBuzzerToggle >= 700) {
             buzzerState = true;
             lastBuzzerToggle = currentMillis;
-            digitalWrite(PIN_BUZZER, HIGH);
+            setBuzzerOutput(true);
           }
         }
         buzzerActive = buzzerState;
@@ -298,7 +322,7 @@ public:
 
       case STATE_DANGER:
         buzzerActive = true;
-        digitalWrite(PIN_BUZZER, HIGH); // Continuous alarm
+        setBuzzerOutput(true); // Continuous alarm
         break;
 
       case STATE_RECOVERY:
@@ -307,13 +331,13 @@ public:
           if (currentMillis - lastBuzzerToggle >= 100) {
             buzzerState = false;
             lastBuzzerToggle = currentMillis;
-            digitalWrite(PIN_BUZZER, LOW);
+            setBuzzerOutput(false);
           }
         } else {
           if (currentMillis - lastBuzzerToggle >= 1900) {
             buzzerState = true;
             lastBuzzerToggle = currentMillis;
-            digitalWrite(PIN_BUZZER, HIGH);
+            setBuzzerOutput(true);
           }
         }
         buzzerActive = buzzerState;
@@ -325,13 +349,13 @@ public:
           if (currentMillis - lastBuzzerToggle >= 100) {
             buzzerState = false;
             lastBuzzerToggle = currentMillis;
-            digitalWrite(PIN_BUZZER, LOW);
+            setBuzzerOutput(false);
           }
         } else {
           if (currentMillis - lastBuzzerToggle >= 400) {
             buzzerState = true;
             lastBuzzerToggle = currentMillis;
-            digitalWrite(PIN_BUZZER, HIGH);
+            setBuzzerOutput(true);
           }
         }
         buzzerActive = buzzerState;

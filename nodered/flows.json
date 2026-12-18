@@ -12,7 +12,7 @@
     "name": "HiveMQ Cloud",
     "broker": "wittytawny-b506545c.a01.euc1.aws.hivemq.cloud",
     "port": "8883",
-    "clientid": "nodered_n19_middleware",
+    "clientid": "",
     "autoConnect": true,
     "usetls": true,
     "tls": "tls_hivemq",
@@ -115,7 +115,7 @@
     "type": "function",
     "z": "tab_gascheck",
     "name": "Middleware Data Processor & Context Storage",
-    "func": "// Luu tru context vao flow memory\nvar data = msg.payload;\n// Phong truong hop payload van la chuoi JSON (MQTT auto-detect + JSON node)\nif (typeof data === 'string') { try { data = JSON.parse(data); msg.payload = data; } catch (e) {} }\n// Kiem tra schema toi thieu: thieu truong hoac ADC ngoai 0-4095 -> bo goi tin, ghi canh bao\nvar STATES = ['NORMAL', 'WARNING', 'DANGER', 'RECOVERY', 'FAULT'];\nif (!data || typeof data !== 'object' ||\n    typeof data.gas_filtered !== 'number' || data.gas_filtered < 0 || data.gas_filtered > 4095 ||\n    STATES.indexOf(data.state) === -1) {\n    node.warn('INVALID_TELEMETRY: goi tin sai dinh dang, bo qua: ' + JSON.stringify(data));\n    node.status({ fill: 'red', shape: 'ring', text: 'telemetry khong hop le' });\n    return null;\n}\nnode.status({ fill: 'green', shape: 'dot', text: data.state + ' · ' + data.gas_filtered });\n\nflow.set('currentGas', data.gas_filtered || data.gas_raw || 0);\nflow.set('currentState', data.state || 'UNKNOWN');\nflow.set('currentAir', data.air_raw);\nflow.set('currentRawGas', data.gas_raw);\nflow.set('lastTelemetryTime', Date.now());\nflow.set('windowStatus', data.window || 'UNKNOWN');\nflow.set('buzzerStatus', data.buzzer ? 'ON' : 'OFF');\n\n// Tao cac message rieng cho Dashboard va Debug\nvar msgGas = { payload: data.gas_filtered, topic: 'gas' };\nvar msgState = { payload: 'Trang thai: ' + data.state, topic: 'state' };\nvar msgWindow = { payload: 'Van gas: ' + (data.valve || data.window) + ' | Quat: ' + data.fan + ' | MQ135: ' + data.air_raw + ' ADC (' + data.air_quality + ')' , topic: 'window' };\nvar msgBuzzer = { payload: 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };\n\nreturn [msg, msgGas, msgState, msgWindow, msgBuzzer];",
+    "func": "// Luu tru context vao flow memory\nvar data = msg.payload;\n// Phong truong hop payload van la chuoi JSON (MQTT auto-detect + JSON node)\nif (typeof data === 'string') { try { data = JSON.parse(data); msg.payload = data; } catch (e) {} }\n// Kiem tra schema toi thieu: thieu truong hoac ADC ngoai 0-4095 -> bo goi tin, ghi canh bao\nvar STATES = ['NORMAL', 'WARNING', 'DANGER', 'RECOVERY', 'FAULT'];\nif (!data || typeof data !== 'object' ||\n    typeof data.gas_filtered !== 'number' || data.gas_filtered < 0 || data.gas_filtered > 4095 ||\n    STATES.indexOf(data.state) === -1) {\n    node.warn('INVALID_TELEMETRY: goi tin sai dinh dang, bo qua: ' + JSON.stringify(data));\n    node.status({ fill: 'red', shape: 'ring', text: 'telemetry khong hop le' });\n    return null;\n}\nnode.status({ fill: 'green', shape: 'dot', text: data.state + ' · ' + data.gas_filtered });\n\nflow.set('currentGas', data.gas_filtered || data.gas_raw || 0);\nflow.set('currentState', data.state || 'UNKNOWN');\nflow.set('currentAir', data.air_raw);\nflow.set('currentAirQuality', data.air_quality || 'UNKNOWN');\nflow.set('currentRawGas', data.gas_raw);\nflow.set('lastTelemetryTime', Date.now());\nflow.set('windowStatus', data.window || 'UNKNOWN');\nflow.set('buzzerStatus', data.buzzer ? 'ON' : 'OFF');\n\n// Tao cac message rieng cho Dashboard va Debug\nvar msgGas = { payload: data.gas_filtered, topic: 'gas' };\nvar msgState = { payload: 'Trang thai nhan gan nhat: ' + data.state, topic: 'state' };\nvar msgWindow = { payload: 'Van gas: ' + (data.valve || data.window) + ' | Quat: ' + data.fan + ' | MQ135: ' + data.air_raw + ' ADC (' + data.air_quality + ')' , topic: 'window' };\nvar msgBuzzer = { payload: data.state === 'RECOVERY' ? 'Còi nhắc ngắt quãng' : 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };\n\nreturn [msg, msgGas, msgState, msgWindow, msgBuzzer];",
     "outputs": 5,
     "noerr": 0,
     "initialize": "",
@@ -188,7 +188,8 @@
     "wires": [
       [
         "node_fn_event_logger",
-        "node_fn_danger_event_alert"
+        "node_fn_danger_event_alert",
+        "node_fn_command_feedback"
       ]
     ]
   },
@@ -283,8 +284,8 @@
     "id": "node_fn_safety_interlock_check",
     "type": "function",
     "z": "tab_gascheck",
-    "name": "Automation Rule 2: Middleware Safety Interlock Check",
-    "func": "// Kiem tra an toan tai Middleware truoc khi cho phep phat lenh xuong ESP32\nvar currentGas = flow.get('currentGas') || 0;\nvar currentState = flow.get('currentState') || 'UNKNOWN';\n\n// Giong dieu kien attemptReset() tren ESP32: chi cho reset khi dang RECOVERY va gas da loc < 1300\nif (currentState !== 'RECOVERY' || currentGas <= 25 || currentGas >= 1300 || flow.get('currentRawGas') >= 1300 || flow.get('currentAir') >= 2000) {\n    node.warn('SAFETY INTERLOCK BLOCKED: Gas hien tai la ' + currentGas + ' (vuot nguong an toan 1300). Middleware tu choi gui lenh reset!');\n    \n    // Log su kien bi chan vao history\n    var logs = flow.get('eventLogs') || [];\n    logs.unshift({\n        time: new Date().toLocaleTimeString('vi-VN'),\n        event: 'MIDDLEWARE_BLOCKED_RESET',\n        detail: 'Tu choi reset vi Gas = ' + currentGas + ' (State: ' + currentState + ')'\n    });\n    flow.set('eventLogs', logs);\n    \n    return [null, { payload: 'CANH BAO: Tin hieu MQ2 con cao (' + currentGas + '). Tu choi reset de bao ve an toan!' }];\n}\n\n// Neu an toan -> Dong y phat goi tin xuong ESP32\nvar cmdPayload = {\n    cmd: 'REQUEST_RESET'\n};\nreturn [{ payload: JSON.stringify(cmdPayload) }, null];",
+    "name": "Dashboard command interlock + pending/timeout",
+    "func": "// One pending dashboard command. A sent packet is not an ESP32 acknowledgement.\nvar command = msg.payload === 'TRIGGER_RESET' ? 'REQUEST_RESET' : '';\nif (!command) {\n    try { var data = typeof msg.payload === 'string' ? JSON.parse(msg.payload) : msg.payload; command = data.cmd; }\n    catch (e) { command = ''; }\n}\nfunction feedback(text) { return [null, {payload:text}]; }\nif (command !== 'REQUEST_RESET' && command !== 'TEST_ALARM') return feedback('Lệnh không được hỗ trợ.');\nvar pending = flow.get('nrCommandPending');\nif (pending && Date.now() - pending.sentAt < 10000) return feedback('Đang chờ phản hồi lệnh trước. Vui lòng chờ.');\nvar last = flow.get('lastTelemetryTime');\nif (!last || Date.now() - last > 45000) return feedback('Không gửi lệnh: chưa có telemetry mới hoặc ESP32 đã mất kết nối.');\nif (command === 'REQUEST_RESET') {\n    var gas = flow.get('currentGas'), raw = flow.get('currentRawGas'), air = flow.get('currentAir');\n    if (flow.get('currentState') !== 'RECOVERY' || !Number.isFinite(gas) || !Number.isFinite(raw) ||\n        gas <= 25 || gas >= 1300 || raw <= 25 || raw >= 1300 || !Number.isFinite(air) ||\n        air >= 2000 || flow.get('currentAirQuality') !== 'NORMAL') {\n        return feedback('Từ chối Reset: cần RECOVERY, MQ2 raw/avg trong (25, 1300) ADC và không khí NORMAL. Van không được mở lại.');\n    }\n}\nif (command === 'TEST_ALARM' && flow.get('currentState') === 'DANGER') return feedback('ESP32 đang DANGER, còi đã báo động; không cần thử còi.');\nvar request = {command:command, device:'n19-gascheck-01', sentAt:Date.now()};\nflow.set('nrCommandPending', request);\nnode.status({fill:'yellow',shape:'ring',text:'chờ ESP32: '+command});\nsetTimeout(function() {\n    var current = flow.get('nrCommandPending');\n    if (current && current.sentAt === request.sentAt && current.command === request.command) {\n        flow.set('nrCommandPending', null);\n        node.status({fill:'red',shape:'ring',text:'timeout: '+command});\n        node.send([null, {payload:'Hết thời gian chờ ESP32 xác nhận '+command+' (10 giây). Kiểm tra Wokwi/MQTT; chưa xác nhận lệnh thành công.'}]);\n    }\n},10000);\nreturn [{payload:JSON.stringify({cmd:command}),retain:false}, {payload:'Đang gửi '+command+' — chờ phản hồi MQTT từ ESP32…'}];\n",
     "outputs": 2,
     "noerr": 0,
     "x": 450,
@@ -295,7 +296,8 @@
         "node_debug_downlink"
       ],
       [
-        "node_debug_blocked"
+        "ui_text_command_result",
+        "ui_toast_command"
       ]
     ]
   },
@@ -363,7 +365,7 @@
     "y": 480,
     "wires": [
       [
-        "node_mqtt_cmd_out"
+        "node_fn_safety_interlock_check"
       ]
     ]
   },
@@ -397,14 +399,15 @@
     "type": "function",
     "z": "tab_gascheck",
     "name": "Rule 4: Network Liveness Watchdog",
-    "func": "var lastTime = flow.get('lastTelemetryTime');\nif (!lastTime) {\n    node.status({ fill: 'grey', shape: 'ring', text: 'cho telemetry dau tien' });\n    return [{ payload: 'Dang cho goi tin telemetry dau tien tu ESP32...' }, null];\n}\n\nvar diff = Date.now() - lastTime;\nvar wasOffline = flow.get('deviceOffline') || false;\nif (diff > 10000) {\n    var info = {\n        alert: 'DEVICE_OFFLINE',\n        severity: 'FAULT',\n        message: 'Thiet bi mat tin hieu qua 10 giay! Kiem tra nguon hoac Wi-Fi.',\n        last_seen_sec_ago: Math.round(diff / 1000)\n    };\n    node.status({ fill: 'red', shape: 'dot', text: 'OFFLINE ' + info.last_seen_sec_ago + 's' });\n    flow.set('deviceOffline', true);\n    // Chi day canh bao 1 lan khi chuyen sang offline, tranh spam moi 5 s\n    return [{ payload: info }, wasOffline ? null : { payload: info }];\n}\nif (wasOffline) {\n    flow.set('deviceOffline', false);\n    node.status({ fill: 'green', shape: 'dot', text: 'online' });\n    return [{ payload: 'Thiet bi da ket noi lai' },\n            { payload: { alert: 'DEVICE_ONLINE', severity: 'INFO', message: 'Thiet bi da ket noi lai.' } }];\n}\nnode.status({ fill: 'green', shape: 'dot', text: 'online · tre ' + Math.round(diff / 1000) + 's' });\nreturn [{ payload: 'Thiet bi dang hoat dong binh thuong. Do tre: ' + Math.round(diff / 1000) + 's' }, null];",
+    "func": "var lastTime = flow.get('lastTelemetryTime');\nif (!lastTime) {\n    node.status({ fill: 'grey', shape: 'ring', text: 'cho telemetry dau tien' });\n    return [{ payload: 'Dang cho goi tin telemetry dau tien tu ESP32...' }, null];\n}\n\nvar diff = Date.now() - lastTime;\nvar wasOffline = flow.get('deviceOffline') || false;\nif (diff > 45000) {\n    var info = {\n        alert: 'DEVICE_OFFLINE',\n        severity: 'FAULT',\n        message: 'Thiet bi mat tin hieu qua 45 giay! Kiem tra nguon hoac Wi-Fi.',\n        last_seen_sec_ago: Math.round(diff / 1000)\n    };\n    node.status({ fill: 'red', shape: 'dot', text: 'OFFLINE ' + info.last_seen_sec_ago + 's' });\n    flow.set('deviceOffline', true);\n    // Chi day canh bao 1 lan khi chuyen sang offline, tranh spam moi 5 s\n    return [{ payload: info }, wasOffline ? null : { payload: info }];\n}\nif (wasOffline) {\n    flow.set('deviceOffline', false);\n    node.status({ fill: 'green', shape: 'dot', text: 'online' });\n    return [{ payload: 'Thiet bi da ket noi lai' },\n            { payload: { alert: 'DEVICE_ONLINE', severity: 'INFO', message: 'Thiet bi da ket noi lai.' } }];\n}\nnode.status({ fill: 'green', shape: 'dot', text: 'online · tre ' + Math.round(diff / 1000) + 's' });\nreturn [{ payload: 'Thiet bi dang hoat dong binh thuong. Do tre: ' + Math.round(diff / 1000) + 's' }, null];",
     "outputs": 2,
     "noerr": 0,
     "x": 440,
     "y": 560,
     "wires": [
       [
-        "node_debug_watchdog"
+        "node_debug_watchdog",
+        "node_fn_dashboard_liveness"
       ],
       [
         "node_fn_alert_dispatcher"
@@ -619,5 +622,88 @@
       ]
     ],
     "func": "var d = msg.payload || {};\nif (typeof d.air_raw !== 'number' || d.air_raw < 0 || d.air_raw > 4095) return null;\nvar poor = d.air_quality === 'POOR' || d.air_raw >= 2000;\nvar before = flow.get('airPoorActive') || false;\nflow.set('airPoorActive', poor);\nif (poor && !before) return {payload: {alert:'AIR_POOR', severity:'WARNING', message:'Chat luong khong khi kem: MQ135 mo phong ' + d.air_raw + ' ADC. Quat mo phong da bat.'}};\nreturn null;"
+  },
+  {
+    "id": "node_fn_command_feedback",
+    "type": "function",
+    "z": "tab_gascheck",
+    "name": "ESP32 command result",
+    "func": "var data = msg.payload;\nif (typeof data === 'string') { try { data = JSON.parse(data); } catch (e) { return null; } }\nvar pending = flow.get('nrCommandPending');\nif (msg.retain || !pending || !data || data.device_id !== pending.device || data.command !== pending.command || Date.now()-pending.sentAt > 10000) return null;\nif (data.result !== 'ACCEPTED' && data.result !== 'REJECTED' && !(data.command === 'TEST_ALARM' && data.result === 'EXECUTING')) return null;\nflow.set('nrCommandPending',null);\nif (data.result === 'REJECTED') return {payload:'ESP32 từ chối '+data.command+'. '+(data.message || 'Điều kiện chưa phù hợp.')};\nif (data.command === 'TEST_ALARM') return {payload:'ESP32 đã nhận TEST_ALARM: đang thử còi trong 2 giây. Quan sát/nghe Buzzer trong Wokwi.'};\nreturn {payload:'ESP32 đã xác nhận Reset cảnh báo. Van gas vẫn giữ đóng; chờ telemetry cập nhật.'};\n",
+    "outputs": 1,
+    "noerr": 0,
+    "x": 600,
+    "y": 340,
+    "wires": [
+      [
+        "ui_text_command_result",
+        "ui_toast_command"
+      ]
+    ]
+  },
+  {
+    "id": "ui_text_command_result",
+    "type": "ui_text",
+    "z": "tab_gascheck",
+    "group": "ui_group_control",
+    "order": 3,
+    "width": "6",
+    "height": "3",
+    "name": "Command feedback",
+    "label": "Kết quả lệnh",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 1140,
+    "y": 360,
+    "wires": []
+  },
+  {
+    "id": "ui_toast_command",
+    "type": "ui_toast",
+    "z": "tab_gascheck",
+    "name": "Command feedback toast",
+    "position": "top right",
+    "displayTime": "6",
+    "highlight": "#0284c7",
+    "sendall": true,
+    "outputs": 0,
+    "ok": "OK",
+    "cancel": "",
+    "raw": false,
+    "topic": "Kết quả điều khiển",
+    "x": 1150,
+    "y": 400,
+    "wires": []
+  },
+  {
+    "id": "node_fn_dashboard_liveness",
+    "type": "function",
+    "z": "tab_gascheck",
+    "name": "Dashboard telemetry age",
+    "func": "var last = flow.get('lastTelemetryTime');\nif (!Number.isFinite(last)) return {payload:'Dữ liệu: CHƯA NHẬN TELEMETRY từ ESP32'};\nvar age = Math.max(0, Math.floor((Date.now()-last)/1000));\nreturn {payload:age > 45 ? 'Dữ liệu: QUÁ HẠN / MẤT TÍN HIỆU · mẫu cuối '+age+' giây trước' : 'Dữ liệu: MỚI · nhận '+age+' giây trước'};\n",
+    "outputs": 1,
+    "noerr": 0,
+    "x": 700,
+    "y": 560,
+    "wires": [
+      [
+        "ui_text_liveness"
+      ]
+    ]
+  },
+  {
+    "id": "ui_text_liveness",
+    "type": "ui_text",
+    "z": "tab_gascheck",
+    "group": "ui_group_actuators",
+    "order": 4,
+    "width": "6",
+    "height": "2",
+    "name": "Telemetry freshness",
+    "label": "",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 1100,
+    "y": 560,
+    "wires": []
   }
 ]

@@ -27,9 +27,9 @@ export const AlertBanner: React.FC<AlertBannerProps> = ({
     (a) => a.lifecycle === 'NEW' && a.severity === 'CRITICAL'
   );
 
-  const isDangerOrFault = effectiveState === 'DANGER' || effectiveState === 'FAULT' || Boolean(activeCriticalAlert);
+  const isDangerOrFault = effectiveState === 'DANGER' || effectiveState === 'FAULT';
 
-  if (!isDangerOrFault && !newCriticalToastAlert) {
+  if (!isDangerOrFault) {
     return null;
   }
 
@@ -90,7 +90,7 @@ export const AlertBanner: React.FC<AlertBannerProps> = ({
                   <span className="font-mono tabular-nums">
                     {formatTime(activeCriticalAlert?.timestamp ?? telemetry?.timestamp ?? Date.now())}
                   </span>
-                  . {effectiveState === 'DANGER' ? 'Còi bật, LED đỏ; van gas mô phỏng đóng 0°, quạt bật. Gas còn cao thì tiếp tục cảnh báo.' : effectiveState === 'RECOVERY' ? 'Gas đã giảm; van vẫn đóng, quạt bật, LED vàng nhấp nháy và còi nhắc.' : 'Xem telemetry mới nhất để xác định trạng thái cơ cấu. Dữ liệu mất kết nối không xác nhận an toàn.'}
+                  . {effectiveState === 'DANGER' ? 'Còi bật, LED đỏ; van gas mô phỏng đóng 0°, quạt bật. Gas còn cao thì tiếp tục cảnh báo.' : 'Lỗi tín hiệu cảm biến; kiểm tra kết nối trong mô phỏng.'}
                 </p>
               </div>
             </div>
