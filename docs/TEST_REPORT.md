@@ -78,3 +78,26 @@ Chưa xác minh đăng nhập MQTT Cloud, telemetry Wokwi → Cloud → web/Node
 
 ## Cập nhật xử lý phản hồi muộn
 Đã kiểm thử hồi quy web và Node-RED: timeout rồi phản hồi đúng mã → ACK; sai mã/retained bị bỏ qua; phản hồi cũ không xác nhận lệnh mới; ACK không tự thay trạng thái telemetry. Thời gian chờ mặc định 30 giây, cửa sổ nhận muộn 120 giây. Telemetry định kỳ 1 giây và gửi ngay khi đổi trạng thái/xử lý lệnh; Serial trả về nhãn BUZZER=ON/OFF. Bộ lọc và điều kiện reset không thay đổi. Chưa đo độ trễ end-to-end Wokwi/Cloud với firmware mới; cần build/chạy lại Wokwi và backend để áp dụng đồng bộ.
+
+
+## Telegram tiếng Việt và xác minh luồng thực tế — 18/12/2026
+
+- Đã bổ sung shared dotenv loader, chẩn đoán getMe/getChat, formatter tiếng Việt có dấu/giờ Việt Nam, hàng chờ giới hạn 10 tin và retry tối đa 2 lần. Chỉ đánh dấu gửi thành công khi Telegram trả ok:true và message_id.
+- Có fallback telemetry khi mất event; chống trùng event/telemetry theo vòng sự cố; bỏ event cũ hơn mẫu mới; reset thời gian quan sát sau gap >45 giây. DANGER kéo dài tính bằng thời gian (6 giây, nhắc 60 giây), không đếm gói. HTTP 429 chặn toàn chat theo retry_after. Tin retry DANGER/offline cũ bị bỏ sau recovery/online.
+- Đã xác minh API bot/chat hợp lệ. Tin KIỂM TRA gửi qua đúng inject → formatter → worker → HTTP → response Node-RED, Telegram trả message_id 92 và người dùng xác nhận đã thấy tin.
+- Đã dùng MQ2 trong Wokwi thật: NORMAL → DANGER (thô/lọc khoảng 2585 ADC), Telegram xác nhận GAS_DANGER và cảnh báo kéo dài (đến mã tin 94). Hạ MQ2 về thô/lọc 843 ADC → RECOVERY, Telegram xác nhận mã tin 95.
+- Đã gửi REQUEST_RESET qua Web API ở chế độ LIVE, sau khi xác nhận RECOVERY, MQ2 raw/filtered trong ngưỡng và MQ135 NORMAL. Web nhận ACK; telemetry về NORMAL, van CLOSED, quạt OFF. Telegram xác nhận reset mã tin 96; ACK không tự thay thế telemetry.
+- Đã tăng biến trở MQ135 trong Wokwi lên khoảng 3202 ADC: WARNING/POOR, quạt ON, van CLOSED; Telegram xác nhận AIR_POOR mã tin 97. Đã đưa biến trở về giá trị ban đầu 170 (~680 ADC).
+- Kiểm thử tự động bao gồm các loại tin, 401/403, HTTP 200 ok:false, 429, 5xx/timeout, bounded queue/retry, phản hồi HTTP cũ, chống trùng, loại tin lỗi thời và không đếm thời gian mất tín hiệu là gas nguy hiểm liên tục. Test gửi Telegram được mock, không gửi hàng loạt tin thật.
+- Chưa thử lỗi cảm biến MQ2 bằng ngắt dây trong Wokwi; nhánh FAULT được kiểm bằng dữ liệu mô phỏng trong test Node-RED. Không mô phỏng lỗi mạng Telegram/429 thật lên dịch vụ; dùng mock.
+- Đã backup runtime và giữ broker/TLS cùng 33 node không liên quan. Khởi động lại Node-RED do người dùng thao tác sau khi cơ chế tự động chặn lệnh restart; web 3000 được giữ chạy. Các function cuối được cập nhật vào runtime qua API revision v2 với deployment type nodes, không đổi broker hoặc credential.
+
+- Đã tạm dừng Wokwi hơn 45 giây khi NORMAL: watchdog báo offline và Telegram xác nhận mã tin 98. Chạy tiếp Wokwi: nhận telemetry mới, online và Telegram xác nhận mã tin 99. Kết thúc mô phỏng đang chạy NORMAL, MQ2 843 ADC, MQ135 680 ADC/NORMAL, van CLOSED, quạt OFF.
+- Kết quả cuối: 24 kiểm thử Node-RED và 26 kiểm thử web đều pass (50 tổng cộng), kiểm tra loader UTF-8/rỗng/biến cha/tắt chủ động và cú pháp PowerShell pass. Runtime function khớp source; generator tạo flows.json nhất quán. Không thay source firmware trong lượt sửa Telegram, không commit/push/merge main.
+
+
+## Mẫu Telegram thân thiện với người dùng
+
+Đổi các tin gas nguy hiểm/kéo dài, hồi phục, không khí kém, cảm biến bất thường, mất/kết nối lại, đặt lại cảnh báo và tin thử sang lời dễ hiểu. Tin mặc định không có ESP32/telemetry/MQTT/MQ2/MQ135/ADC, số đo thô hay mã thiết bị/sự kiện. Chi tiết kỹ thuật chỉ được nối thêm khi TELEGRAM_DEBUG=true; TELEGRAM_LOCATION cho phép đặt tên khu vực quen thuộc.
+
+25 kiểm thử Node-RED pass: kiểm tra toàn bộ loại tin ở chế độ thường không lộ thuật ngữ kỹ thuật, chế độ debug có đủ dữ liệu chẩn đoán, cùng các hồi quy chống trùng/gửi lại/trạng thái cũ. Không thay logic gửi, điều kiện an toàn hay flow MQTT. Không phát thêm cảnh báo giả hoặc gửi tin thử thật trong lượt đổi câu chữ này.

@@ -1,4 +1,4 @@
-# Chay Node-RED voi cau hinh HiveMQ Cloud va Telegram tu nodered/.env
+﻿# Chay Node-RED voi cau hinh HiveMQ Cloud va Telegram tu nodered/.env
 # Dung: powershell -ExecutionPolicy Bypass -File nodered\start-nodered.ps1
 
 $ErrorActionPreference = 'Stop'
@@ -6,36 +6,21 @@ if (Get-NetTCPConnection -LocalPort 1880 -State Listen -ErrorAction SilentlyCont
     throw 'Node-RED dang chay tren 1880. Dung rieng Node-RED truoc khi chay lai; giu WebApp 3000.'
 }
 
-$envFile = Join-Path $PSScriptRoot '.env'
-if (Test-Path $envFile) {
-    Get-Content $envFile | ForEach-Object {
-        if ($_ -match '^\s*([A-Z_][A-Z0-9_]*)\s*=\s*"?([^"]*)"?\s*$') {
-            Set-Item "env:$($Matches[1])" $Matches[2]
-        }
-    }
-} else {
-    Write-Warning "Khong thay nodered/.env. Copy nodered/.env.example va dien mat khau HiveMQ Cloud; Telegram tuy chon."
-}
+. (Join-Path $PSScriptRoot 'load-env.ps1')
+Import-GasCheckEnvironment
+$telegramState = Get-GasCheckTelegramState
+if (!$telegramState.Enabled) { Write-Host 'Telegram đang tắt bằng cấu hình.' }
+elseif (!$telegramState.Ready) { Write-Warning 'Telegram chưa đủ cấu hình token/chat ID; MQTT vẫn chạy. Dùng nodered/check-telegram.ps1 để chẩn đoán.' }
+else { Write-Host 'Telegram đã đủ biến cấu hình; cần kiểm tra API và kết quả gửi để xác nhận hoạt động.' }
 
 # HiveMQ Cloud: user/pass ghi vao file credential da ma hoa cua Node-RED (khong nam trong git) cho node mqtt-broker
 if (-not ($env:HIVEMQ_USER -and $env:HIVEMQ_PASS)) {
     Write-Error "Thieu HIVEMQ_USER / HIVEMQ_PASS trong nodered/.env (copy tu .env.example va dien mat khau)"
     exit 1
 }
-$flowFile = Join-Path $PSScriptRoot 'flows.json'
+$flowFile = if ($env:NODERED_FLOW_FILE) { (Resolve-Path -LiteralPath $env:NODERED_FLOW_FILE).Path } else { Join-Path $PSScriptRoot 'flows.json' }
 node (Join-Path $PSScriptRoot 'set-credentials.mjs') $flowFile
 if ($LASTEXITCODE -ne 0) { exit 1 }
-
-# Co token nhung chua co chat_id: liet ke cac chat da nhan tin cho bot de lay chat_id
-if ($env:TELEGRAM_BOT_TOKEN -and -not $env:TELEGRAM_CHAT_ID) {
-    Write-Host "Chua co TELEGRAM_CHAT_ID. Cac chat da nhan tin cho bot:" -ForegroundColor Yellow
-    $u = Invoke-RestMethod "https://api.telegram.org/bot$($env:TELEGRAM_BOT_TOKEN)/getUpdates"
-    $u.result | ForEach-Object { if ($_.message) { $_.message.chat } elseif ($_.my_chat_member) { $_.my_chat_member.chat } } |
-        Sort-Object id -Unique |
-        ForEach-Object { Write-Host "  TELEGRAM_CHAT_ID=$($_.id)   ($($_.type) $($_.first_name)$($_.title))" }
-    Write-Host "Dien 1 dong tren vao nodered/.env roi chay lai script. (Trong rong? Hay nhan /start cho bot truoc.)"
-    exit 1
-}
 
 $previousNodeOptions = $env:NODE_OPTIONS
 try {

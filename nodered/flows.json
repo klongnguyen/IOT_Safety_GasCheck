@@ -4,7 +4,8 @@
     "type": "tab",
     "label": "GasCheck V2 - N19 Middleware",
     "disabled": false,
-    "info": "Flow Middleware xu ly du lieu IoT va Automation Rules cho He thong Canh bao Ro ri Gas Nhom N19"
+    "info": "Flow Middleware xu ly du lieu IoT va Automation Rules cho He thong Canh bao Ro ri Gas Nhom N19",
+    "wires": []
   },
   {
     "id": "mqtt_broker_hivemq",
@@ -19,21 +20,24 @@
     "protocolVersion": "4",
     "keepalive": "60",
     "cleansession": true,
-    "autoUnsubscribe": true
+    "autoUnsubscribe": true,
+    "wires": []
   },
   {
     "id": "tls_hivemq",
     "type": "tls-config",
     "name": "HiveMQ Cloud TLS (CA he thong)",
     "verifyservercert": true,
-    "servername": "wittytawny-b506545c.a01.euc1.aws.hivemq.cloud"
+    "servername": "wittytawny-b506545c.a01.euc1.aws.hivemq.cloud",
+    "wires": []
   },
   {
     "id": "ui_tab_main",
     "type": "ui_tab",
     "name": "GasCheck N19 Monitor",
     "icon": "dashboard",
-    "order": 1
+    "order": 1,
+    "wires": []
   },
   {
     "id": "ui_group_sensor",
@@ -43,7 +47,8 @@
     "order": 1,
     "disp": true,
     "width": "6",
-    "collapse": false
+    "collapse": false,
+    "wires": []
   },
   {
     "id": "ui_group_actuators",
@@ -53,7 +58,8 @@
     "order": 2,
     "disp": true,
     "width": "6",
-    "collapse": false
+    "collapse": false,
+    "wires": []
   },
   {
     "id": "ui_group_control",
@@ -63,7 +69,8 @@
     "order": 3,
     "disp": true,
     "width": "6",
-    "collapse": false
+    "collapse": false,
+    "wires": []
   },
   {
     "id": "ui_group_events",
@@ -73,7 +80,8 @@
     "order": 4,
     "disp": true,
     "width": "12",
-    "collapse": false
+    "collapse": false,
+    "wires": []
   },
   {
     "id": "node_mqtt_telemetry_in",
@@ -105,8 +113,7 @@
     "wires": [
       [
         "node_fn_telemetry_processor",
-        "node_fn_automation_escalation",
-        "node_fn_air_alert"
+        "node_fn_automation_escalation"
       ]
     ]
   },
@@ -115,7 +122,7 @@
     "type": "function",
     "z": "tab_gascheck",
     "name": "Middleware Data Processor & Context Storage",
-    "func": "// Luu tru context vao flow memory\nvar data = msg.payload;\n// Phong truong hop payload van la chuoi JSON (MQTT auto-detect + JSON node)\nif (typeof data === 'string') { try { data = JSON.parse(data); msg.payload = data; } catch (e) {} }\n// Kiem tra schema toi thieu: thieu truong hoac ADC ngoai 0-4095 -> bo goi tin, ghi canh bao\nvar STATES = ['NORMAL', 'WARNING', 'DANGER', 'RECOVERY', 'FAULT'];\nif (!data || typeof data !== 'object' ||\n    typeof data.gas_filtered !== 'number' || data.gas_filtered < 0 || data.gas_filtered > 4095 ||\n    STATES.indexOf(data.state) === -1) {\n    node.warn('INVALID_TELEMETRY: goi tin sai dinh dang, bo qua: ' + JSON.stringify(data));\n    node.status({ fill: 'red', shape: 'ring', text: 'telemetry khong hop le' });\n    return null;\n}\nnode.status({ fill: 'green', shape: 'dot', text: data.state + ' · ' + data.gas_filtered });\n\nflow.set('currentGas', data.gas_filtered || data.gas_raw || 0);\nflow.set('currentState', data.state || 'UNKNOWN');\nflow.set('currentAir', data.air_raw);\nflow.set('currentAirQuality', data.air_quality || 'UNKNOWN');\nflow.set('currentRawGas', data.gas_raw);\nflow.set('lastTelemetryTime', Date.now());\nflow.set('windowStatus', data.window || 'UNKNOWN');\nflow.set('buzzerStatus', data.buzzer ? 'ON' : 'OFF');\n\n// Tao cac message rieng cho Dashboard va Debug\nvar msgGas = { payload: data.gas_filtered, topic: 'gas' };\nvar msgState = { payload: 'Trang thai nhan gan nhat: ' + data.state, topic: 'state' };\nvar msgWindow = { payload: 'Van gas: ' + (data.valve || data.window) + ' | Quat: ' + data.fan + ' | MQ135: ' + data.air_raw + ' ADC (' + data.air_quality + ')' , topic: 'window' };\nvar msgBuzzer = { payload: data.state === 'RECOVERY' ? 'Còi nhắc ngắt quãng' : data.state === 'DANGER' ? 'Cảnh báo tít tít (2 tiếng/2 giây)' : 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };\n\nreturn [msg, msgGas, msgState, msgWindow, msgBuzzer];",
+    "func": "// Luu tru context vao flow memory\nvar data = msg.payload;\n// Phong truong hop payload van la chuoi JSON (MQTT auto-detect + JSON node)\nif (typeof data === 'string') { try { data = JSON.parse(data); msg.payload = data; } catch (e) {} }\nif (msg.retain || !data || data.device_id !== 'n19-gascheck-01' || data.is_simulation) return null;\n// Kiem tra schema toi thieu: thieu truong hoac ADC ngoai 0-4095 -> bo goi tin, ghi canh bao\nvar STATES = ['NORMAL', 'WARNING', 'DANGER', 'RECOVERY', 'FAULT'];\nif (!data || typeof data !== 'object' ||\n    typeof data.gas_filtered !== 'number' || data.gas_filtered < 0 || data.gas_filtered > 4095 ||\n    STATES.indexOf(data.state) === -1) {\n    node.warn('INVALID_TELEMETRY: goi tin sai dinh dang, bo qua: ' + JSON.stringify(data));\n    node.status({ fill: 'red', shape: 'ring', text: 'telemetry khong hop le' });\n    return null;\n}\nnode.status({ fill: 'green', shape: 'dot', text: data.state + ' · ' + data.gas_filtered });\n\nflow.set('currentGas', data.gas_filtered);\nflow.set('currentState', data.state || 'UNKNOWN');\nflow.set('currentAir', data.air_raw);\nflow.set('currentAirQuality', data.air_quality || 'UNKNOWN');\nflow.set('currentRawGas', data.gas_raw);\nflow.set('lastTelemetryTime', Date.now());\nflow.set('windowStatus', data.window || 'UNKNOWN');\nflow.set('buzzerStatus', data.buzzer ? 'ON' : 'OFF');\n\n// Tao cac message rieng cho Dashboard va Debug\nvar msgGas = { payload: data.gas_filtered, topic: 'gas' };\nvar msgState = { payload: 'Trang thai nhan gan nhat: ' + data.state, topic: 'state' };\nvar msgWindow = { payload: 'Van gas: ' + (data.valve || data.window) + ' | Quat: ' + data.fan + ' | MQ135: ' + data.air_raw + ' ADC (' + data.air_quality + ')' , topic: 'window' };\nvar msgBuzzer = { payload: data.state === 'RECOVERY' ? 'Còi nhắc ngắt quãng' : data.state === 'DANGER' ? 'Cảnh báo tít tít (2 tiếng/2 giây)' : 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };\n\nreturn [msg, msgGas, msgState, msgWindow, msgBuzzer];",
     "outputs": 5,
     "noerr": 0,
     "initialize": "",
@@ -229,8 +236,8 @@
     "id": "node_fn_automation_escalation",
     "type": "function",
     "z": "tab_gascheck",
-    "name": "Automation Rule 1: High Gas Sustained Alarm",
-    "func": "// Automation Rule: Kiem tra ro ri gas keo dai\nvar data = msg.payload;\nif (!data || typeof data !== 'object') return null;\n\nvar dangerCounter = flow.get('dangerCounter') || 0;\n\nif (data.state === 'DANGER' || (data.gas_filtered && data.gas_filtered >= 2500)) {\n    dangerCounter++;\n    flow.set('dangerCounter', dangerCounter);\n    \n    // Neu muc DANGER duy tri tu 3 chu ky telemetry lien tiep (~6 giay tro len)\n    if (dangerCounter >= 3 && (dangerCounter - 3) % 30 === 0) {\n        var alertMsg = {\n            payload: {\n                rule: 'SUSTAINED_DANGER_ESCALATION',\n                severity: 'CRITICAL',\n                message: 'CANH BAO KHAN CAP CAP DO 2: Gas van nguy hiem sau khi dong van. Dong van khong bao dam ngan ro ri tai than binh/chinh van. Tiep tuc canh bao!',\n                gas_level: data.gas_filtered,\n                time: new Date().toISOString()\n            }\n        };\n        return alertMsg;\n    }\n} else {\n    // Reset bo dem khi gas giam xuong\n    flow.set('dangerCounter', 0);\n}\nreturn null;",
+    "name": "Cảnh báo đồng bộ từ telemetry/event",
+    "func": "// Shared by telemetry and state events; one incident across both MQTT paths.\nvar d=msg.payload;\nif(typeof d==='string'){try{d=JSON.parse(d);}catch(e){return null;}}\nif(msg.retain || !d || d.device_id!=='n19-gascheck-01' || d.is_simulation) return null;\nif(d.command==='REQUEST_RESET' && d.result==='ACCEPTED'){\n if(Number.isFinite(d.requested_at) && Date.now()-d.requested_at>120000)return null;\n return {payload:{alert:'ALARM_RESET',severity:'INFO',device_id:d.device_id,incident_id:d.request_id||String(d.requested_at||'legacy'),received_at:Date.now()}};\n}\nvar event=d.event==='STATE_CHANGED';\nvar state=event?d.to_state:d.state;\nif(['NORMAL','WARNING','DANGER','RECOVERY','FAULT'].indexOf(state)<0) return null;\nif(!event && (!Number.isFinite(d.gas_filtered)||d.gas_filtered<0||d.gas_filtered>4095)) return null;\nvar now=Date.now();\nif(!event && typeof d.timestamp==='number' && (now-d.timestamp>45000 || d.timestamp>now+5000)) return null;\nvar cached=flow.get('tgLatestTelemetry');\n// Stale queued state events must not rewind a newer telemetry snapshot.\nif(event){\n if(!cached || now-cached.receivedAt>3000)return null;\n var knownMs=Number.isFinite(cached.uptime_sec)?cached.uptime_sec*1000:null;\n if(knownMs!==null && Number.isFinite(cached.alarm_phase_ms))knownMs=Math.floor(cached.uptime_sec/2)*2000+cached.alarm_phase_ms;\n if(knownMs!==null && Number.isFinite(d.timestamp_ms) && d.timestamp_ms<knownMs)return null;\n}\nvar details=event?{}:d;\nif(event && cached && cached.device_id===d.device_id && cached.state===state && now-cached.receivedAt<=3000) details=cached;\nif(!event) flow.set('tgLatestTelemetry',Object.assign({},d,{receivedAt:now}));\nvar before=flow.get('tgObserved') || {state:null,episode:0,airPoor:false};\n// Unknown/offline time does not count as continuously observed danger.\nif(Number.isFinite(before.at) && now-before.at>45000)before=Object.assign({},before,{state:null,airPoor:false});\nvar changed=state!==before.state;\nvar next=Object.assign({},before,{state:state,at:now});\nvar alerts=[];\nif(changed){\n next.episode=(before.episode||0)+1;\n next.incident=String(now)+'-'+next.episode;\n if(state==='DANGER'){next.dangerSince=now;next.escalatedAt=null;}\n else{next.dangerSince=null;next.escalatedAt=null;}\n}\nfunction alert(code,severity){\n var a={alert:code,severity:severity,device_id:d.device_id,incident_id:next.incident,state:state,received_at:now};\n ['gas_raw','gas_filtered','air_raw','air_quality','valve','fan'].forEach(function(k){if(details[k]!==undefined)a[k]=details[k];});\n ['gas_filtered','air_raw','air_quality','valve','fan'].forEach(function(k){if(d[k]!==undefined)a[k]=d[k];});\n alerts.push({payload:a});\n}\nif(changed && state==='DANGER') alert('GAS_DANGER','CRITICAL');\nif(changed && state==='FAULT') alert('SENSOR_FAULT','FAULT');\nif(changed && state==='RECOVERY') alert('GAS_RECOVERY','INFO');\nif(state==='DANGER' && now-next.dangerSince>=6000 && (next.escalatedAt==null || now-next.escalatedAt>=60000)){\n next.escalatedAt=now;alert('SUSTAINED_DANGER_ESCALATION','CRITICAL');\n alerts[alerts.length-1].payload.rule='SUSTAINED_DANGER_ESCALATION';\n}\nvar poor=d.air_quality==='POOR' || (Number.isFinite(d.air_raw)&&d.air_raw>=2000);\nif(d.air_quality!==undefined || Number.isFinite(d.air_raw)){\n if(poor && !before.airPoor){next.airIncident=String(now)+'-air-'+next.episode;alert('AIR_POOR','WARNING');alerts[alerts.length-1].payload.incident_id=next.airIncident;}\n next.airPoor=poor;\n}\nflow.set('tgObserved',next);\nif(!alerts.length)return null;\nreturn alerts.length===1?alerts[0]:[alerts];\n",
     "outputs": 1,
     "noerr": 0,
     "x": 590,
@@ -238,7 +245,7 @@
     "wires": [
       [
         "node_debug_escalation",
-        "node_fn_alert_dispatcher"
+        "node_fn_telegram_format"
       ]
     ]
   },
@@ -399,7 +406,7 @@
     "type": "function",
     "z": "tab_gascheck",
     "name": "Rule 4: Network Liveness Watchdog",
-    "func": "var lastTime = flow.get('lastTelemetryTime');\nif (!lastTime) {\n    node.status({ fill: 'grey', shape: 'ring', text: 'cho telemetry dau tien' });\n    return [{ payload: 'Dang cho goi tin telemetry dau tien tu ESP32...' }, null];\n}\n\nvar diff = Date.now() - lastTime;\nvar wasOffline = flow.get('deviceOffline') || false;\nif (diff > 45000) {\n    var info = {\n        alert: 'DEVICE_OFFLINE',\n        severity: 'FAULT',\n        message: 'Thiet bi mat tin hieu qua 45 giay! Kiem tra nguon hoac Wi-Fi.',\n        last_seen_sec_ago: Math.round(diff / 1000)\n    };\n    node.status({ fill: 'red', shape: 'dot', text: 'OFFLINE ' + info.last_seen_sec_ago + 's' });\n    flow.set('deviceOffline', true);\n    // Chi day canh bao 1 lan khi chuyen sang offline, tranh spam moi 5 s\n    return [{ payload: info }, wasOffline ? null : { payload: info }];\n}\nif (wasOffline) {\n    flow.set('deviceOffline', false);\n    node.status({ fill: 'green', shape: 'dot', text: 'online' });\n    return [{ payload: 'Thiet bi da ket noi lai' },\n            { payload: { alert: 'DEVICE_ONLINE', severity: 'INFO', message: 'Thiet bi da ket noi lai.' } }];\n}\nnode.status({ fill: 'green', shape: 'dot', text: 'online · tre ' + Math.round(diff / 1000) + 's' });\nreturn [{ payload: 'Thiet bi dang hoat dong binh thuong. Do tre: ' + Math.round(diff / 1000) + 's' }, null];",
+    "func": "var lastTime = flow.get('lastTelemetryTime');\nif (!lastTime) {\n    node.status({ fill: 'grey', shape: 'ring', text: 'cho telemetry dau tien' });\n    return [{ payload: 'Dang cho goi tin telemetry dau tien tu ESP32...' }, null];\n}\n\nvar diff = Date.now() - lastTime;\nvar wasOffline = flow.get('deviceOffline') || false;\nif (diff > 45000) {\n    var info = {\n        alert: 'DEVICE_OFFLINE',\n        severity: 'FAULT',\n        message: 'Thiet bi mat tin hieu qua 45 giay! Kiem tra nguon hoac Wi-Fi.',\n        last_seen_sec_ago: Math.round(diff / 1000)\n    };\n    node.status({ fill: 'red', shape: 'dot', text: 'OFFLINE ' + info.last_seen_sec_ago + 's' });\n    flow.set('deviceOffline', true);\n    if (!wasOffline) flow.set('tgConnectionEpisode',String(Date.now()));\n    info.incident_id = flow.get('tgConnectionEpisode');\n    info.device_id = 'n19-gascheck-01';\n    // Chi day canh bao 1 lan khi chuyen sang offline, tranh spam moi 5 s\n    return [{ payload: info }, wasOffline ? null : { payload: info }];\n}\nif (wasOffline) {\n    flow.set('deviceOffline', false);\n    node.status({ fill: 'green', shape: 'dot', text: 'online' });\n    return [{ payload: 'Thiet bi da ket noi lai' },\n            { payload: { alert: 'DEVICE_ONLINE', device_id:'n19-gascheck-01', incident_id:flow.get('tgConnectionEpisode'), severity: 'INFO', message: 'Thiet bi da ket noi lai.' } }];\n}\nnode.status({ fill: 'green', shape: 'dot', text: 'online · tre ' + Math.round(diff / 1000) + 's' });\nreturn [{ payload: 'Thiet bi dang hoat dong binh thuong. Do tre: ' + Math.round(diff / 1000) + 's' }, null];",
     "outputs": 2,
     "noerr": 0,
     "x": 440,
@@ -410,7 +417,7 @@
         "node_fn_dashboard_liveness"
       ],
       [
-        "node_fn_alert_dispatcher"
+        "node_fn_telegram_format"
       ]
     ]
   },
@@ -521,15 +528,15 @@
     "id": "node_fn_danger_event_alert",
     "type": "function",
     "z": "tab_gascheck",
-    "name": "Rule 5a: DANGER/FAULT event -> Alert",
-    "func": "// Moi khi ESP32 bao chuyen sang DANGER hoac FAULT -> tao canh bao khan kem gia tri cam bien\nvar e = msg.payload;\nif (!e || e.event !== 'STATE_CHANGED') return null;\nif (e.to_state === 'WARNING' && e.air_quality === 'POOR') return { payload: { alert: 'AIR_POOR', severity: 'WARNING', message: 'Chat luong khong khi kem: MQ135 mo phong ' + e.air_raw + ' ADC. Quat da bat.' } };\nif (e.to_state === 'DANGER') {\n    return { payload: { alert: 'GAS_DANGER', severity: 'CRITICAL',\n        message: 'Phat hien ro ri gas! Muc ADC da loc: ' + e.gas_filtered + ' (nguong 2500). Coi dang hu, van gas da dong, quat mo phong da bat.' } };\n}\nif (e.to_state === 'FAULT') {\n    return { payload: { alert: 'SENSOR_FAULT', severity: 'FAULT',\n        message: 'Loi cam bien MQ2 (ADC cham ray > 2 s). Kiem tra day noi.' } };\n}\nif (e.from_state === 'DANGER' && e.to_state === 'RECOVERY') {\n    return { payload: { alert: 'GAS_RECOVERY', severity: 'INFO',\n        message: 'Tin hieu MQ2 da giam (' + e.gas_filtered + '). Van gas van dong, cho reset canh bao.' } };\n}\nreturn null;",
+    "name": "Cảnh báo đồng bộ từ telemetry/event",
+    "func": "// Shared by telemetry and state events; one incident across both MQTT paths.\nvar d=msg.payload;\nif(typeof d==='string'){try{d=JSON.parse(d);}catch(e){return null;}}\nif(msg.retain || !d || d.device_id!=='n19-gascheck-01' || d.is_simulation) return null;\nif(d.command==='REQUEST_RESET' && d.result==='ACCEPTED'){\n if(Number.isFinite(d.requested_at) && Date.now()-d.requested_at>120000)return null;\n return {payload:{alert:'ALARM_RESET',severity:'INFO',device_id:d.device_id,incident_id:d.request_id||String(d.requested_at||'legacy'),received_at:Date.now()}};\n}\nvar event=d.event==='STATE_CHANGED';\nvar state=event?d.to_state:d.state;\nif(['NORMAL','WARNING','DANGER','RECOVERY','FAULT'].indexOf(state)<0) return null;\nif(!event && (!Number.isFinite(d.gas_filtered)||d.gas_filtered<0||d.gas_filtered>4095)) return null;\nvar now=Date.now();\nif(!event && typeof d.timestamp==='number' && (now-d.timestamp>45000 || d.timestamp>now+5000)) return null;\nvar cached=flow.get('tgLatestTelemetry');\n// Stale queued state events must not rewind a newer telemetry snapshot.\nif(event){\n if(!cached || now-cached.receivedAt>3000)return null;\n var knownMs=Number.isFinite(cached.uptime_sec)?cached.uptime_sec*1000:null;\n if(knownMs!==null && Number.isFinite(cached.alarm_phase_ms))knownMs=Math.floor(cached.uptime_sec/2)*2000+cached.alarm_phase_ms;\n if(knownMs!==null && Number.isFinite(d.timestamp_ms) && d.timestamp_ms<knownMs)return null;\n}\nvar details=event?{}:d;\nif(event && cached && cached.device_id===d.device_id && cached.state===state && now-cached.receivedAt<=3000) details=cached;\nif(!event) flow.set('tgLatestTelemetry',Object.assign({},d,{receivedAt:now}));\nvar before=flow.get('tgObserved') || {state:null,episode:0,airPoor:false};\n// Unknown/offline time does not count as continuously observed danger.\nif(Number.isFinite(before.at) && now-before.at>45000)before=Object.assign({},before,{state:null,airPoor:false});\nvar changed=state!==before.state;\nvar next=Object.assign({},before,{state:state,at:now});\nvar alerts=[];\nif(changed){\n next.episode=(before.episode||0)+1;\n next.incident=String(now)+'-'+next.episode;\n if(state==='DANGER'){next.dangerSince=now;next.escalatedAt=null;}\n else{next.dangerSince=null;next.escalatedAt=null;}\n}\nfunction alert(code,severity){\n var a={alert:code,severity:severity,device_id:d.device_id,incident_id:next.incident,state:state,received_at:now};\n ['gas_raw','gas_filtered','air_raw','air_quality','valve','fan'].forEach(function(k){if(details[k]!==undefined)a[k]=details[k];});\n ['gas_filtered','air_raw','air_quality','valve','fan'].forEach(function(k){if(d[k]!==undefined)a[k]=d[k];});\n alerts.push({payload:a});\n}\nif(changed && state==='DANGER') alert('GAS_DANGER','CRITICAL');\nif(changed && state==='FAULT') alert('SENSOR_FAULT','FAULT');\nif(changed && state==='RECOVERY') alert('GAS_RECOVERY','INFO');\nif(state==='DANGER' && now-next.dangerSince>=6000 && (next.escalatedAt==null || now-next.escalatedAt>=60000)){\n next.escalatedAt=now;alert('SUSTAINED_DANGER_ESCALATION','CRITICAL');\n alerts[alerts.length-1].payload.rule='SUSTAINED_DANGER_ESCALATION';\n}\nvar poor=d.air_quality==='POOR' || (Number.isFinite(d.air_raw)&&d.air_raw>=2000);\nif(d.air_quality!==undefined || Number.isFinite(d.air_raw)){\n if(poor && !before.airPoor){next.airIncident=String(now)+'-air-'+next.episode;alert('AIR_POOR','WARNING');alerts[alerts.length-1].payload.incident_id=next.airIncident;}\n next.airPoor=poor;\n}\nflow.set('tgObserved',next);\nif(!alerts.length)return null;\nreturn alerts.length===1?alerts[0]:[alerts];\n",
     "outputs": 1,
     "noerr": 0,
     "x": 590,
     "y": 300,
     "wires": [
       [
-        "node_fn_alert_dispatcher"
+        "node_fn_telegram_format"
       ]
     ]
   },
@@ -537,8 +544,8 @@
     "id": "node_fn_alert_dispatcher",
     "type": "function",
     "z": "tab_gascheck",
-    "name": "Rule 5: Alert Dispatcher (Dashboard + Telegram)",
-    "func": "// Gom canh bao tu Rule 1, Rule 4, Rule 5a; chong spam cung loai trong 60 s\nvar a = msg.payload || {};\nvar key = a.alert || a.rule || 'ALERT';\nvar last = flow.get('lastAlert_' + key) || 0;\nif (last && Date.now() - last < 60000) return [null, null];\nflow.set('lastAlert_' + key, Date.now());\n\nvar icon = a.severity === 'CRITICAL' ? '🚨' : (a.severity === 'FAULT' ? '⚠️' : 'ℹ️');\nvar text = icon + ' GasCheck N19 · ' + key + '\\n' + (a.message || '') +\n           '\\n' + new Date().toLocaleString('vi-VN');\n\nvar toast = { payload: text.replace(/\\n/g, '<br>'), topic: key };\n\n// Telegram: dat bien moi truong TELEGRAM_BOT_TOKEN va TELEGRAM_CHAT_ID truoc khi chay node-red\nvar token = env.get('TELEGRAM_BOT_TOKEN');\nvar chatId = env.get('TELEGRAM_CHAT_ID');\nvar tg = null;\nif (token && chatId) {\n    tg = {\n        url: 'https://api.telegram.org/bot' + token + '/sendMessage',\n        method: 'POST',\n        headers: { 'Content-Type': 'application/json' },\n        payload: { chat_id: chatId, text: text }\n    };\n} else {\n    node.status({ fill: 'yellow', shape: 'ring', text: 'chua cau hinh Telegram' });\n}\nreturn [toast, tg];",
+    "name": "Thông báo Dashboard và chuyển cảnh báo Telegram",
+    "func": "// Toast de-duplication is independent from Telegram delivery status.\nif(msg.retain)return null;\nvar a=msg._tgAlert||msg.payload||{};var code=a.alert||a.rule;\nif(!code)return null;\nvar key=(a.device_id||'n19-gascheck-01')+':'+code+':'+(a.incident_id||'default');\nvar seen=flow.get('tgToastSeen')||{};var now=Date.now();\nObject.keys(seen).forEach(function(k){if(now-seen[k]>=60000)delete seen[k];});\nvar toast=seen[key]!==undefined?null:{payload:a.text||a.message||'GasCheck: '+code,topic:a.title||code};\nseen[key]=now;Object.keys(seen).sort(function(a,b){return seen[b]-seen[a];}).slice(100).forEach(function(k){delete seen[k];});flow.set('tgToastSeen',seen);\nreturn [toast,{_tgAlert:a}];\n",
     "outputs": 2,
     "noerr": 0,
     "x": 900,
@@ -548,7 +555,7 @@
         "ui_toast_alert"
       ],
       [
-        "node_http_telegram"
+        "node_fn_telegram_dispatch"
       ]
     ]
   },
@@ -563,7 +570,7 @@
     "outputs": 0,
     "ok": "OK",
     "cancel": "",
-    "raw": true,
+    "raw": false,
     "className": "",
     "topic": "",
     "name": "Toast canh bao Dashboard",
@@ -585,13 +592,13 @@
     "proxy": "",
     "insecureHTTPParser": false,
     "authType": "",
-    "senderr": false,
+    "senderr": true,
     "headers": [],
     "x": 1170,
     "y": 500,
     "wires": [
       [
-        "node_debug_telegram"
+        "node_fn_telegram_response"
       ]
     ]
   },
@@ -599,8 +606,8 @@
     "id": "node_debug_telegram",
     "type": "debug",
     "z": "tab_gascheck",
-    "name": "Telegram response",
-    "active": true,
+    "name": "Telegram: kết quả đã lọc secret",
+    "active": false,
     "tosidebar": true,
     "complete": "payload",
     "x": 1390,
@@ -618,10 +625,10 @@
     "y": 210,
     "wires": [
       [
-        "node_fn_alert_dispatcher"
+        "node_fn_telegram_format"
       ]
     ],
-    "func": "var d = msg.payload || {};\nif (typeof d.air_raw !== 'number' || d.air_raw < 0 || d.air_raw > 4095) return null;\nvar poor = d.air_quality === 'POOR' || d.air_raw >= 2000;\nvar before = flow.get('airPoorActive') || false;\nflow.set('airPoorActive', poor);\nif (poor && !before) return {payload: {alert:'AIR_POOR', severity:'WARNING', message:'Chat luong khong khi kem: MQ135 mo phong ' + d.air_raw + ' ADC. Quat mo phong da bat.'}};\nreturn null;"
+    "func": "// AIR_POOR is handled by alert_rules.js with shared incident de-duplication.\nreturn null;"
   },
   {
     "id": "node_fn_command_feedback",
@@ -704,6 +711,137 @@
     "layout": "col-center",
     "x": 1100,
     "y": 560,
+    "wires": []
+  },
+  {
+    "id": "node_fn_telegram_format",
+    "type": "function",
+    "z": "tab_gascheck",
+    "name": "Định dạng tin tiếng Việt",
+    "func": "var a=msg.payload;\nif(!a || typeof a!=='object')return null;\nvar code=a.alert||a.rule;\nvar titles={\n GAS_DANGER:'🚨 Có dấu hiệu rò rỉ gas',\n SUSTAINED_DANGER_ESCALATION:'🚨 Cảnh báo gas vẫn tiếp diễn',\n GAS_RECOVERY:'🟡 Khí gas đã giảm, cần kiểm tra lại',\n AIR_POOR:'🌫 Không khí trong bếp chưa tốt',\n SENSOR_FAULT:'⚠️ Bộ cảnh báo cần được kiểm tra',\n DEVICE_OFFLINE:'📡 Tạm mất kết nối với bộ cảnh báo',\n DEVICE_ONLINE:'✅ Đã kết nối lại với bộ cảnh báo',\n ALARM_RESET:'✅ Đã đặt lại cảnh báo',\n TEST:'🧪 Tin nhắn thử từ GasCheck'\n};\nif(!titles[code])return null;\nvar device=a.device_id||'n19-gascheck-01';\nvar location=String(env.get('TELEGRAM_LOCATION')||'Bếp gia đình').trim().slice(0,80)||'Bếp gia đình';\nif(code==='TEST' && !a.incident_id){var sequence=(flow.get('tgTestSequence')||0)+1;flow.set('tgTestSequence',sequence);a=Object.assign({},a,{incident_id:String(Date.now())+'-test-'+sequence});}\nvar notes={\n GAS_DANGER:'Bộ cảnh báo phát hiện khí gas bất thường trong bếp. Vui lòng kiểm tra khu vực bếp ngay.',\n SUSTAINED_DANGER_ESCALATION:'Vẫn có dấu hiệu gas bất thường sau khi hệ thống yêu cầu đóng van. Chưa thể xem khu vực bếp là an toàn; cần tiếp tục kiểm tra.',\n GAS_RECOVERY:'Lượng khí gas được ghi nhận đã giảm. Cảnh báo vẫn được duy trì để bạn kiểm tra lại; chưa thể khẳng định đã hết rò rỉ.',\n AIR_POOR:'Bộ cảnh báo ghi nhận chất lượng không khí giảm. Vui lòng kiểm tra lại khu vực bếp.',\n SENSOR_FAULT:'Cảm biến có dấu hiệu hoạt động bất thường. Thông tin về khí gas có thể không chính xác; vui lòng kiểm tra lại thiết bị.',\n DEVICE_OFFLINE:'Ứng dụng chưa nhận được thông tin mới về khu vực bếp. Vui lòng kiểm tra nguồn điện và Wi-Fi của bộ cảnh báo.',\n DEVICE_ONLINE:'Bạn đã có thể nhận lại thông tin mới từ khu vực bếp. Kết nối lại không đồng nghĩa với việc khu vực bếp đã an toàn.',\n ALARM_RESET:'Đã đặt lại cảnh báo theo yêu cầu của bạn. Thao tác này không tự mở lại van gas.',\n TEST:'Bạn đã nhận được tin nhắn thử từ GasCheck. Đây là tin kiểm tra thông báo, không phải sự cố gas.'\n};\nvar lines=[titles[code],'📍 '+location,'',notes[code]];\nif(['GAS_DANGER','SUSTAINED_DANGER_ESCALATION','GAS_RECOVERY','AIR_POOR','SENSOR_FAULT'].indexOf(code)>=0){\n if(a.valve==='CLOSED')lines.push('Hệ thống đã yêu cầu đóng van gas.');\n if(a.valve==='OPEN')lines.push('Van gas đang được điều khiển ở chế độ mở.');\n if(a.fan===true)lines.push('Quạt thông gió đang bật.');\n if(code==='GAS_RECOVERY')lines.push('Chỉ đặt lại cảnh báo sau khi đã kiểm tra và xác nhận an toàn.');\n}\nlines.push('','Thời gian: '+new Date(a.received_at||Date.now()).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}));\n// Explicit opt-in only. Ordinary alerts stay understandable without hardware knowledge.\nif(String(env.get('TELEGRAM_DEBUG')||'false').toLowerCase()==='true'){\n function adc(v){return Number.isFinite(v)&&v>=0&&v<=4095?String(v)+' ADC':'chưa có dữ liệu';}\n lines.push('','🔧 Chi tiết chẩn đoán','Mã sự kiện: '+code,'Thiết bị ESP32: '+device,\n  'MQ2: thô '+adc(a.gas_raw)+' · lọc '+adc(a.gas_filtered),'MQ135: '+adc(a.air_raw),\n  'Trạng thái báo cáo: '+(a.state||'chưa có dữ liệu'),\n  'Lệnh van: '+(a.valve==='CLOSED'?'ĐÓNG (mô phỏng)':a.valve==='OPEN'?'MỞ (mô phỏng)':'chưa có dữ liệu'));\n}\nmsg._tgAlert=Object.assign({},a,{alert:code,title:titles[code],device_id:device,text:lines.join('\\n'),createdAt:Date.now()});\nreturn msg;\n",
+    "outputs": 1,
+    "x": 720,
+    "y": 650,
+    "wires": [
+      [
+        "node_fn_alert_dispatcher"
+      ]
+    ]
+  },
+  {
+    "id": "node_fn_telegram_dispatch",
+    "type": "function",
+    "z": "tab_gascheck",
+    "name": "Telegram: hàng chờ và gửi lại hữu hạn",
+    "func": "// Bounded single-flight worker. Only output 1 ever contains a secret URL.\nvar now=Date.now();\nvar queue=flow.get('tgQueue')||[];\nvar flight=flow.get('tgInFlight')||null;\nvar success=flow.get('tgSuccess')||{};\nvar status=null;\nvar rateUntil=flow.get('tgRateLimitUntil')||0;\nfunction report(text,fill){status={payload:text};flow.set('tgDeliveryStatus',text);node.status({fill:fill||'blue',shape:'dot',text:text});}\nfunction relevant(job){\n if(now-job.createdAt>120000)return false;\n if(job.alert==='DEVICE_OFFLINE')return flow.get('deviceOffline')===true && job.incident_id===flow.get('tgConnectionEpisode');\n if(job.alert==='DEVICE_ONLINE')return flow.get('deviceOffline')===false && job.incident_id===flow.get('tgConnectionEpisode');\n var observed=flow.get('tgObserved');\n if(!observed)return true;\n if(job.alert==='GAS_DANGER'||job.alert==='SUSTAINED_DANGER_ESCALATION')return observed.state==='DANGER' && now-observed.at<=45000 && job.incident_id===observed.incident;\n if(job.alert==='GAS_RECOVERY')return observed.state==='RECOVERY' && now-observed.at<=45000 && job.incident_id===observed.incident;\n if(job.alert==='SENSOR_FAULT')return observed.state==='FAULT' && now-observed.at<=45000 && job.incident_id===observed.incident;\n if(job.alert==='AIR_POOR')return observed.airPoor && now-observed.at<=45000 && job.incident_id===observed.airIncident;\n return true;\n}\nfunction save(){flow.set('tgQueue',queue);flow.set('tgInFlight',flight);flow.set('tgSuccess',success);}\nfunction wake(at){\n var planned=flow.get('tgWakeAt')||0;\n if(planned && planned<=at)return;\n flow.set('tgWakeAt',at);\n setTimeout(function(){if(flow.get('tgWakeAt')===at){flow.set('tgWakeAt',0);node.send([null,null,{_tgTick:true}]);}},Math.max(1,at-now));\n}\nvar outcome=msg._tgResult;\nif(outcome && (!flight || outcome.id!==flight.id))return null;\nif(!outcome && flight && now>=flight.deadline)outcome={id:flight.id,ok:false,kind:'network',message:'Hết thời gian chờ phản hồi Telegram.',retryMs:3000};\nif(outcome){\n if(outcome.kind==='rate'){rateUntil=Math.max(rateUntil,now+outcome.retryMs);flow.set('tgRateLimitUntil',rateUntil);}\n var old=flight;flight=null;\n if(outcome.ok){success[old.key]=now;report('Đã gửi Telegram · '+(old.title||old.alert)+' · mã tin '+outcome.messageId,'green');}\n else {\n  var retryable=outcome.kind==='rate'||outcome.kind==='network';\n  var wait=outcome.kind==='rate'?outcome.retryMs:Math.min(10000,2000*(old.attempt+1));\n  if(retryable && old.attempt<2 && relevant(old) && now+wait-old.createdAt<=120000){\n   old.attempt++;old.notBefore=now+wait;queue.unshift(old);report('Gửi thất bại: '+outcome.message+' Thử lại lần '+old.attempt+'/2.','yellow');\n  }else report('Gửi thất bại: '+outcome.message+' Kiểm tra cấu hình/kết nối Telegram.','red');\n }\n}\n// Keep only bounded metadata, and discard stale physical-state alerts before retry.\nObject.keys(success).forEach(function(k){if(now-success[k]>=60000)delete success[k];});\nObject.keys(success).sort(function(a,b){return success[b]-success[a];}).slice(100).forEach(function(k){delete success[k];});\nqueue=queue.filter(relevant);\nvar enabled=String(env.get('TELEGRAM_ENABLED')||'true').toLowerCase()!=='false';\nvar token=String(env.get('TELEGRAM_BOT_TOKEN')||'').trim();\nvar chat=String(env.get('TELEGRAM_CHAT_ID')||'').trim();\nif(!enabled || !token || !chat){\n queue=[];save();report(!enabled?'Telegram đã tắt bằng cấu hình.':'Chưa cấu hình Telegram: cần TELEGRAM_BOT_TOKEN và TELEGRAM_CHAT_ID.','yellow');\n return [null,status,null];\n}\nif(msg._tgAlert){\n var a=msg._tgAlert;\n var key=a.device_id+':'+a.alert+':'+(a.incident_id||'default');\n var duplicate=(flight&&flight.key===key)||queue.some(function(j){return j.key===key;})||success[key]!==undefined;\n if(!duplicate && relevant(a)){\n  if(queue.length>=10)report('Hàng chờ Telegram đầy (10 tin); bỏ tin mới, kiểm tra kết nối.','yellow');\n  else queue.push(Object.assign({},a,{key:key,attempt:0,notBefore:now}));\n }\n}\nif(flight){save();wake(flight.deadline);return [null,status,null];}\nif(rateUntil>now){save();wake(Math.min(rateUntil,now+120000));if(!status)report('Telegram giới hạn tốc độ; chờ '+Math.ceil((rateUntil-now)/1000)+' giây.','yellow');return [null,status,null];}\n// A delayed network retry must not hold a fresh state transition behind it.\nvar ready=queue.findIndex(function(j){return j.notBefore<=now;});\nif(ready<0){save();if(queue.length)wake(Math.min.apply(null,queue.map(function(j){return j.notBefore;})));if(!status&&!queue.length){var previous=flow.get('tgDeliveryStatus');if(previous && !/Chưa cấu hình|đã tắt/.test(previous))status={payload:previous};else report('Telegram đã cấu hình · sẵn sàng gửi cảnh báo.','green');}return [null,status,null];}\nvar job=queue.splice(ready,1)[0];\nvar seq=(flow.get('tgSequence')||0)+1;flow.set('tgSequence',seq);\nflight=Object.assign({},job,{id:String(now)+'-'+seq,deadline:now+12000});\nsave();wake(flight.deadline);\nreport('Đang gửi Telegram · '+(job.title||job.alert),'blue');\nreturn [{_tgId:flight.id,url:'https://api.telegram.org/bot'+token+'/sendMessage',method:'POST',requestTimeout:10000,followRedirects:false,headers:{'Content-Type':'application/json'},payload:{chat_id:chat,text:job.text}},status,null];\n",
+    "outputs": 3,
+    "x": 980,
+    "y": 680,
+    "wires": [
+      [
+        "node_http_telegram"
+      ],
+      [
+        "ui_text_telegram_status",
+        "node_debug_telegram"
+      ],
+      [
+        "node_fn_telegram_dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "node_fn_telegram_response",
+    "type": "function",
+    "z": "tab_gascheck",
+    "name": "Kiểm tra kết quả Telegram và lọc secret",
+    "func": "// Never forward the original HTTP message: its URL includes the bot token.\nif(!msg._tgId)return null;\nvar b=msg.payload;\nif(typeof b==='string'){try{b=JSON.parse(b);}catch(e){b={};}}\nb=b||{};\nvar status=Number(msg.statusCode)||0;\nvar code=Number(b.error_code)||status;\nvar ok=!msg.error && status>=200 && status<300 && b.ok===true && Number.isFinite(b.result&&b.result.message_id);\nvar kind=ok?'ok':code===401?'auth':code===403?'forbidden':code===400?'chat':code===429?'rate':(!status||status>=500)?'network':'api';\nvar descriptions={ok:'Đã gửi',auth:'Token bot không hợp lệ.',forbidden:'Bot bị chặn hoặc không có quyền gửi vào chat.',chat:'Chat ID hoặc nội dung gửi không hợp lệ.',rate:'Telegram đang giới hạn tốc độ gửi.',network:'Lỗi mạng hoặc máy chủ Telegram.',api:'Telegram từ chối yêu cầu.'};\nvar retryAfter=Number(b.parameters&&b.parameters.retry_after);\nreturn {_tgResult:{id:msg._tgId,ok:ok,kind:kind,message:descriptions[kind],messageId:ok?b.result.message_id:null,retryMs:Number.isFinite(retryAfter)&&retryAfter>0?Math.ceil(retryAfter*1000):3000}};\n",
+    "outputs": 1,
+    "x": 1240,
+    "y": 620,
+    "wires": [
+      [
+        "node_fn_telegram_dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "node_catch_telegram",
+    "type": "catch",
+    "z": "tab_gascheck",
+    "name": "Lỗi mạng Telegram",
+    "scope": [
+      "node_http_telegram"
+    ],
+    "uncaught": false,
+    "x": 1000,
+    "y": 740,
+    "wires": [
+      [
+        "node_fn_telegram_response"
+      ]
+    ]
+  },
+  {
+    "id": "node_inject_telegram_health",
+    "type": "inject",
+    "z": "tab_gascheck",
+    "name": "Trạng thái Telegram (không gửi tin)",
+    "props": [
+      {
+        "p": "_tgTick",
+        "v": "true",
+        "vt": "bool"
+      }
+    ],
+    "repeat": "30",
+    "once": true,
+    "onceDelay": "1",
+    "x": 700,
+    "y": 740,
+    "wires": [
+      [
+        "node_fn_telegram_dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "node_inject_telegram_test",
+    "type": "inject",
+    "z": "tab_gascheck",
+    "name": "Gửi 1 tin KIỂM TRA Telegram",
+    "props": [
+      {
+        "p": "payload",
+        "v": "{\"alert\":\"TEST\",\"device_id\":\"n19-gascheck-01\"}",
+        "vt": "json"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "x": 700,
+    "y": 800,
+    "wires": [
+      [
+        "node_fn_telegram_format"
+      ]
+    ]
+  },
+  {
+    "id": "ui_text_telegram_status",
+    "type": "ui_text",
+    "z": "tab_gascheck",
+    "group": "ui_group_control",
+    "order": 4,
+    "width": 6,
+    "height": 2,
+    "name": "Trạng thái gửi Telegram",
+    "label": "Telegram",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 1260,
+    "y": 740,
     "wires": []
   }
 ]
