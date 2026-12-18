@@ -1625,7 +1625,7 @@ export class GasCheckScene3D {
 
       ctx.fillStyle = t?.buzzer ? '#f87171' : '#94a3b8';
       ctx.fillText(
-        `FAN: ${typeof t?.fan === 'boolean' ? t.fan ? 'ON' : 'OFF' : '?'}  BUZ: ${t?.buzzer ? 'ON' : 'OFF'} MQTT: ${this.state.mqttConnected ? 'OK' : 'ERR'}`,
+        `FAN: ${typeof t?.fan === 'boolean' ? t.fan ? 'ON' : 'OFF' : '?'}  BUZ: ${eff === 'DANGER' ? '2BEEP' : eff === 'RECOVERY' ? 'REMIND' : t?.buzzer ? 'ON' : 'OFF'} MQTT: ${this.state.mqttConnected ? 'OK' : 'ERR'}`,
         26,
         237
       );

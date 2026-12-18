@@ -1,6 +1,7 @@
 import { AlertEvent } from '../shared/gascheckCore';
+import { safetyBeepOn } from '../shared/alarmPattern';
 
-class SoundAndNotificationService {
+export class SoundAndNotificationService {
   private audioCtx: AudioContext | null = null;
   private soundEnabled = true;
   private browserNotificationsEnabled = false;
@@ -21,12 +22,77 @@ class SoundAndNotificationService {
     }
   }
 
+  private safetyState = 'OFFLINE';
+  private phaseAnchor = 0;
+  private clockAnchor = 0;
+  private safetyTimer: ReturnType<typeof setInterval> | null = null;
+  private safetyOsc: OscillatorNode | null = null;
+  private safetyGain: GainNode | null = null;
+
+  public async activateAudio(): Promise<boolean> {
+    if (typeof window === 'undefined') return false;
+    try {
+      const Audio = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!Audio) return false;
+      if (!this.audioCtx) this.audioCtx = new Audio();
+      if (this.audioCtx.state === 'suspended') await this.audioCtx.resume();
+      return this.audioCtx.state === 'running';
+    } catch { return false; }
+  }
+
+  public updateSafetyState(state: string, phaseMs = 0): void {
+    if (state !== this.safetyState) this.stopSafetyTone();
+    this.safetyState = state;
+    this.phaseAnchor = phaseMs;
+    this.clockAnchor = performance.now();
+    this.refreshSafetyAudio();
+  }
+
+  public startSafetyMonitor(): void {
+    if (!this.safetyTimer) this.safetyTimer = setInterval(() => this.refreshSafetyAudio(), 25);
+  }
+
+  public stopSafetyMonitor(): void {
+    if (this.safetyTimer) clearInterval(this.safetyTimer);
+    this.safetyTimer = null;
+    this.stopSafetyTone();
+  }
+
+  private stopSafetyTone(): void {
+    if (this.safetyOsc && this.audioCtx) {
+      const end = this.audioCtx.currentTime + 0.008;
+      this.safetyGain?.gain.exponentialRampToValueAtTime(0.0001, end);
+      this.safetyOsc.stop(end + 0.002);
+    }
+    this.safetyOsc = null;
+    this.safetyGain = null;
+  }
+
+  public refreshSafetyAudio(): void {
+    const on = this.soundEnabled && safetyBeepOn(this.safetyState, this.phaseAnchor + performance.now() - this.clockAnchor);
+    if (!on || this.audioCtx?.state !== 'running') { this.stopSafetyTone(); return; }
+    if (this.safetyOsc) return;
+    const osc = this.audioCtx.createOscillator();
+    const gain = this.audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, this.audioCtx.currentTime);
+    gain.gain.setValueAtTime(this.safetyState === 'RECOVERY' ? 0.025 : 0.045, this.audioCtx.currentTime);
+    osc.connect(gain);
+    gain.connect(this.audioCtx.destination);
+    osc.start();
+    // Hard duration cap: a throttled background tab must never leave a long tone.
+    osc.stop(this.audioCtx.currentTime + (this.safetyState === 'RECOVERY' ? 0.1 : 0.15));
+    this.safetyOsc = osc;
+    this.safetyGain = gain;
+  }
+
   public isSoundEnabled(): boolean {
     return this.soundEnabled;
   }
 
   public setSoundEnabled(enabled: boolean): void {
     this.soundEnabled = enabled;
+    if (!enabled) this.stopSafetyTone();
     try {
       localStorage.setItem('gascheck_sound_enabled', String(enabled));
     } catch {
@@ -92,17 +158,16 @@ class SoundAndNotificationService {
       gain.connect(this.audioCtx.destination);
 
       if (type === 'CRITICAL') {
-        // Urgent dual-pulse alarm beep (880Hz -> 1174Hz -> 880Hz)
-        osc.type = 'sawtooth';
+        // Two short, softer beeps with a silent gap instead of a harsh siren.
+        osc.type = 'sine';
         osc.frequency.setValueAtTime(880, now);
-        osc.frequency.setValueAtTime(1174, now + 0.18);
-        osc.frequency.setValueAtTime(880, now + 0.36);
-        osc.frequency.setValueAtTime(1174, now + 0.54);
-
-        gain.gain.setValueAtTime(0.18, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+        for (const offset of [0, 0.3]) {
+          gain.gain.setValueAtTime(0.1, now + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.12);
+          gain.gain.setValueAtTime(0, now + offset + 0.14);
+        }
         osc.start(now);
-        osc.stop(now + 0.76);
+        osc.stop(now + 0.45);
       } else if (type === 'WARNING') {
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(587.33, now);
@@ -133,8 +198,8 @@ class SoundAndNotificationService {
     }
     this.lastPlayedAlertId = alert.id;
 
-    if (alert.severity === 'CRITICAL' || alert.severity === 'FAULT') {
-      this.playAlarmTone('CRITICAL');
+    if (alert.severity === 'FAULT') {
+      this.playAlarmTone('WARNING');
     } else if (alert.severity === 'WARNING') {
       this.playAlarmTone('WARNING');
     }

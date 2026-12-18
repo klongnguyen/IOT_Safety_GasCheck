@@ -21,7 +21,10 @@ existing['node_fn_safety_interlock_check']['func']=source_by_id['node_fn_safety_
 existing['node_fn_safety_interlock_check']['name']=source_by_id['node_fn_safety_interlock_check']['name']
 existing['node_fn_safety_interlock_check']['wires'][1]=['ui_text_command_result','ui_toast_command']
 existing['ui_btn_test_alarm']['wires']=[['node_fn_safety_interlock_check']]
-if 'node_fn_command_feedback' not in existing['node_json_event']['wires'][0]:existing['node_json_event']['wires'][0].append('node_fn_command_feedback')
+expected_event_wires=source_by_id['node_json_event']['wires']
+if any(target not in existing for wire in expected_event_wires for target in wire):
+ raise SystemExit('Runtime layout differs; prepare the current runtime before patching command feedback.')
+existing['node_json_event']['wires']=expected_event_wires
 processor=existing['node_fn_telemetry_processor']['func']
 marker="flow.set('currentAir', data.air_raw);"
 if "flow.set('currentAirQuality'" not in processor:

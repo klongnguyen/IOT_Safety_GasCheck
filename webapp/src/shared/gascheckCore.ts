@@ -50,6 +50,7 @@ export interface TelemetryPayload {
   servo_angle: number | null;
   sensor_fault: boolean;
   rssi: number | null;
+  alarm_phase_ms?: number;
   uptime_sec: number | null;
   timestamp: number;
   is_simulation: boolean;
@@ -374,6 +375,7 @@ export function parseAndValidateTelemetry(
       servo_angle: servoAngle,
       sensor_fault: sensorFault,
       rssi,
+      alarm_phase_ms: typeof obj.alarm_phase_ms === 'number' && Number.isFinite(obj.alarm_phase_ms) && obj.alarm_phase_ms >= 0 && obj.alarm_phase_ms < 2000 ? obj.alarm_phase_ms : undefined,
       uptime_sec: uptimeSec,
       timestamp,
       is_simulation: Boolean(options.isSimulation ?? obj.is_simulation ?? false),

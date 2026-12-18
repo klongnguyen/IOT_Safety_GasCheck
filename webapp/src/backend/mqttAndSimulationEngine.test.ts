@@ -90,3 +90,25 @@ test('LIVE uses fixed firmware thresholds and configuration rejects invalid nume
  engine.setMode('LIVE'); assert.equal(engine.getSnapshot().thresholds.warning,1500);
  assert.equal(engine.updateThresholds({warning:1800}).ok,false);
 });
+
+
+test('correlated late reset reply replaces timeout, but never acknowledges a newer request', async(t)=>{
+ const {engine,internal}=setup(t); live(internal); engine.setMode('LIVE');
+ const sent: any[]=[];internal.mqttClient.publish=(_topic: string,payload: string)=>sent.push(JSON.parse(payload));
+ const request=()=>engine.executeDeviceCommand({command:'REQUEST_RESET',deviceId:'n19-gascheck-01',requestedAt:Date.now()});
+ request();const first=sent[0];assert.ok(first.request_id);
+ await new Promise(r=>setTimeout(r,35));assert.equal(engine.getSnapshot().lastCommandResult?.status,'TIMEOUT');
+ const reply={device_id:first.device_id,command:'REQUEST_RESET',result:'ACCEPTED',request_id:first.request_id,requested_at:first.requested_at};
+ internal.handleIncomingLiveEvent(JSON.stringify({...reply,request_id:'other'}));
+ assert.equal(engine.getSnapshot().lastCommandResult?.status,'TIMEOUT');
+ internal.handleIncomingLiveEvent(JSON.stringify(reply),true);
+ assert.equal(engine.getSnapshot().lastCommandResult?.status,'TIMEOUT');
+ internal.handleIncomingLiveEvent(JSON.stringify(reply));
+ assert.equal(engine.getSnapshot().lastCommandResult?.status,'ACK');
+ assert.match(engine.getSnapshot().lastCommandResult!.reasonVi,/muộn/);
+ assert.equal(engine.getSnapshot().telemetry?.state,'RECOVERY'); // Only telemetry determines current state.
+ request();internal.handleIncomingLiveEvent(JSON.stringify(reply));
+ assert.equal(engine.getSnapshot().lastCommandResult?.status,'PENDING');
+ internal.handleIncomingLiveEvent(JSON.stringify({...reply,request_id:sent[1].request_id,requested_at:sent[1].requested_at}));
+ assert.equal(engine.getSnapshot().lastCommandResult?.status,'ACK');
+});

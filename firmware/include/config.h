@@ -41,7 +41,7 @@
 // 4. TIMING INTERVALS (milliseconds)
 // ==========================================
 #define SAMPLING_INTERVAL_MS        100   // Sensor ADC sampling period
-#define TELEMETRY_INTERVAL_MS       2000  // Periodic MQTT telemetry publish
+#define TELEMETRY_INTERVAL_MS       1000  // Periodic publish; state/command changes publish immediately
 #define STATUS_HEARTBEAT_MS         30000 // Periodic MQTT status publish
 #define MQTT_RECONNECT_INTERVAL_MS  5000  // Wait after each reconnect attempt completes
 #define MQTT_SOCKET_TIMEOUT_SEC    15    // Allow delayed responses over Wokwi gateway

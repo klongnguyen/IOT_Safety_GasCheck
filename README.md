@@ -39,7 +39,7 @@ Tạo thư mục TEMP trước khi dùng. Chạy PlatformIO bằng môi trườn
 |---|---|---|---|---|
 | Gas <1300, MQ135 <1800 ADC, phiên mới | NORMAL | Mở 90° | Tắt | LED xanh |
 | MQ135 >=2000 ADC | WARNING | Không tự thay đổi van | Bật | LED vàng, cảnh báo không khí |
-| MQ2 raw hoặc filtered >=2500 ADC | DANGER | Đóng 0°, chốt giữ | Bật | LED đỏ, còi liên tục, Telegram khẩn qua Node-RED |
+| MQ2 raw hoặc filtered >=2500 ADC | DANGER | Đóng 0°, chốt giữ | Bật | LED đỏ, còi tít tít ngắt quãng, Telegram khẩn qua Node-RED |
 | Gas vẫn >=2200 sau đóng van | DANGER | Giữ đóng | Bật | Duy trì còi/LED; Node-RED nhắc kéo dài |
 | Cả raw và filtered <2200 sau DANGER | RECOVERY | Giữ đóng | Bật | LED vàng nhấp nháy, còi nhắc |
 | REQUEST_RESET, raw/filtered trong (25,1300), không khí không POOR | NORMAL | **Vẫn giữ đóng** | Theo không khí/FSM | Reset cảnh báo, không mở van |
@@ -47,7 +47,7 @@ Tạo thư mục TEMP trước khi dùng. Chạy PlatformIO bằng môi trườn
 
 MQ2 cảnh báo sớm từ 1500, thoát WARNING dưới 1300; MQ135 có hysteresis 2000/1800. ADC MQ2 sát 0 kéo dài >2 giây chỉ là heuristic lỗi tín hiệu, không phải chẩn đoán cảm biến đầy đủ.
 
-Buzzer piezo Wokwi được phát xung PWM 2 kHz, duty 50% trên GPIO23 (LEDC channel 2, timer 1 ở core ESP32 đang dùng), tách timer servo 50 Hz. DANGER phát liên tục cho đến khi rời trạng thái; WARNING/RECOVERY/FAULT phát theo nhịp. Nút TEST_ALARM chỉ thử trong 2 giây rồi trở lại nhịp của FSM, không làm tắt còi khi vẫn DANGER. Sau khi build firmware mới, dừng/chạy lại Wokwi để nạp bản mới.
+Buzzer piezo Wokwi dùng PWM 880 Hz (GPIO23, LEDC channel 2, timer riêng servo), volume mô phỏng 0.12. DANGER: 150 ms bật, 150 ms nghỉ, 150 ms bật, nghỉ đến hết chu kỳ 2 giây; RECOVERY: 100 ms bật mỗi 2 giây. Còi lặp trong trạng thái cảnh báo, không hú kéo dài. TEST_ALARM vẫn thử 2 giây rồi trở về nhịp FSM. Build xong cần Stop/Start Wokwi để nạp bản mới.
 
 ## Kiến trúc và kiểm thử
 
@@ -67,3 +67,5 @@ node tests/api-smoke.mjs
 Digital Twin hiển thị van/quạt theo telemetry, không tự làm giảm tín hiệu gas khi van đóng. DEMO giữ nguyên bố cục giao diện, thêm preset MQ135 và thông tin ADC/quạt. DEMO không chứng minh ESP32 hay Telegram thật đã hoạt động.
 
 Các báo cáo tuần và file PowerPoint cũ là lịch sử thiết kế cửa sổ trước ngày 12/12/2026; phạm vi hiện hành theo README này. Tất cả cơ cấu chấp hành chỉ phục vụ mô phỏng học tập, **không khẳng định đủ điều kiện triển khai an toàn ngoài thực tế**.
+
+Âm dashboard: bật **Âm thanh** trong tab **Cài đặt** (hoặc tương tác trang nếu âm được bật sẵn) để mở AudioContext theo chính sách trình duyệt. DANGER/RECOVERY phát lặp theo cùng nhịp và cao độ 880 Hz, âm sin nhẹ; NORMAL/OFFLINE/STALE dừng âm trạng thái. `alarm_phase_ms` trong telemetry giúp căn chu kỳ web theo ESP32; có thể lệch do MQTT/trình duyệt hoặc tốc độ mô phỏng. Hai nguồn âm phát cùng lúc vẫn cộng âm lượng; có thể tắt riêng âm web trong tab Cài đặt.

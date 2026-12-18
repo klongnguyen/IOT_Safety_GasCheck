@@ -70,7 +70,7 @@ private:
   // Piezo needs an audio waveform. On the pinned ESP32 core, channel 2 uses
   // timer 1, separate from the servo's channel 0 / timer 0 at 50 Hz.
   static constexpr int BUZZER_LEDC_CH = 2;
-  static constexpr int BUZZER_LEDC_FREQ = 2000;
+  static constexpr int BUZZER_LEDC_FREQ = 880;
   static constexpr int BUZZER_LEDC_RES = 10;
 
   void setBuzzerOutput(bool enabled) {
@@ -320,27 +320,18 @@ public:
         buzzerActive = buzzerState;
         break;
 
-      case STATE_DANGER:
-        buzzerActive = true;
-        setBuzzerOutput(true); // Continuous alarm
+      case STATE_DANGER: {
+        // Two short beeps, then a long quiet gap; repeats while danger persists.
+        const unsigned long phase = currentMillis % 2000;
+        buzzerActive = phase < 150 || (phase >= 300 && phase < 450);
+        setBuzzerOutput(buzzerActive);
         break;
+      }
 
       case STATE_RECOVERY:
-        // Periodic short chirp: 100ms ON, 1900ms OFF
-        if (buzzerState) {
-          if (currentMillis - lastBuzzerToggle >= 100) {
-            buzzerState = false;
-            lastBuzzerToggle = currentMillis;
-            setBuzzerOutput(false);
-          }
-        } else {
-          if (currentMillis - lastBuzzerToggle >= 1900) {
-            buzzerState = true;
-            lastBuzzerToggle = currentMillis;
-            setBuzzerOutput(true);
-          }
-        }
-        buzzerActive = buzzerState;
+        // One short reminder every two seconds.
+        buzzerActive = currentMillis % 2000 < 100;
+        setBuzzerOutput(buzzerActive);
         break;
 
       case STATE_FAULT:

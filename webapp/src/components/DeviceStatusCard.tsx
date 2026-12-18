@@ -19,8 +19,9 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
 }) => {
   const isOffline = effectiveState === 'OFFLINE' || effectiveState === 'STALE';
   const activeLed = isOffline ? 'UNKNOWN' : telemetry?.led ?? 'OFF';
+  const dangerReminder = !isOffline && effectiveState === 'DANGER';
   const recoveryReminder = !isOffline && effectiveState === 'RECOVERY';
-  const buzzerActive = !isOffline && (recoveryReminder || Boolean(telemetry?.buzzer));
+  const buzzerActive = !isOffline && (dangerReminder || recoveryReminder || Boolean(telemetry?.buzzer));
   const windowState = isOffline ? 'UNKNOWN' : telemetry?.window ?? 'UNKNOWN';
   const servoAngle = isOffline ? null : telemetry?.servo_angle ?? (windowState === 'OPEN' ? 90 : 0);
 
@@ -160,7 +161,7 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
                 : 'text-slate-500 dark:text-slate-400'
             }`}
           >
-            {isOffline ? 'UNKNOWN' : recoveryReminder ? 'Còi nhắc ngắt quãng' : buzzerActive ? 'ON · ĐANG HÚ' : 'OFF · IM LẶNG'}
+            {isOffline ? 'UNKNOWN' : recoveryReminder ? 'Còi nhắc ngắt quãng' : dangerReminder ? 'Cảnh báo tít tít' : buzzerActive ? 'ON · ĐANG HÚ' : 'OFF · IM LẶNG'}
           </span>
         </div>
 
@@ -171,7 +172,7 @@ export const DeviceStatusCards: React.FC<DeviceStatusCardsProps> = ({
               {isOffline ? 'UNKNOWN' : recoveryReminder ? '100 ms mỗi 2 giây' : !buzzerActive
                 ? 'NONE (Tắt)'
                 : effectiveState === 'DANGER'
-                  ? 'CONTINUOUS (Liên tục khẩn cấp)'
+                  ? '2 tiếng ngắn mỗi 2 giây'
                   : effectiveState === 'FAULT'
                     ? 'FAULT_BEEP (Cảnh báo lỗi)'
                     : 'INTERMITTENT (Bíp ngắt quãng)'}

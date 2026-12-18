@@ -35,8 +35,10 @@ void networkTask(void*) {
     mqttManager.loop(millis(), globalFilteredADC);
     if (mqttManager.isConnected()) {
       StateEvent event;
-      while (xQueueReceive(eventQueue, &event, 0) == pdTRUE)
+      while (xQueueReceive(eventQueue, &event, 0) == pdTRUE) {
+        mqttManager.requestTelemetry();
         mqttManager.publishEvent("STATE_CHANGED", stateToString(event.from), stateToString(event.to), event.gas, event.air, event.airPoor, event.fan, event.valveClosed, event.at);
+      }
     }
     mqttManager.publishTelemetry(globalRawADC, globalFilteredADC, millis());
     vTaskDelay(pdMS_TO_TICKS(10));
@@ -117,7 +119,7 @@ void loop() {
   // Network runs in its own task; slow TCP reconnect cannot stall local safety.
 
   // =========================================================================
-  // 4. PUBLISH TELEMETRY DINH KY (Moi 2 giay)
+  // 4. PUBLISH TELEMETRY (Moi 1 giay, gui ngay khi doi trang thai/lenh)
   // =========================================================================
 
 
@@ -138,7 +140,7 @@ void loop() {
                   globalFilteredADC, air, poor ? "POOR" : "OK");
     Serial.printf("         VALVE=%s | FAN=%s | BUZZER=%s | LED=%s\r\n",
                   latched ? "CLOSED" : "OPEN", fan ? "ON" : "OFF",
-                  state == STATE_RECOVERY ? "Còi nhắc ngắt quãng" : buzzer ? "ON" : "OFF", led);
+                  buzzer ? "ON" : "OFF", led);
   }
   // Yield between checks; sampling still runs every 100 ms.
   // Avoid a busy loop consuming simulator CPU needed by its network gateway.

@@ -99,8 +99,9 @@ export class GasCheckEngine {
   private lastCommandResult: (CommandValidationResult & { command: string; timestamp: number; deviceId?: string; source?: DataSourceMode }) | null = null;
   private listeners: Set<(event: { type: string; payload: unknown }) => void> = new Set();
 
-  private commandTimeoutMs = 10_000;
-  private pendingCommand: { request: CommandRequest; sentAt: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  private commandTimeoutMs = 30_000;
+  private pendingCommand: { request: CommandRequest; requestId: string; sentAt: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  private timedOutCommand: { request: CommandRequest; requestId: string; sentAt: number } | null = null;
   private liveIpAddress: string | null = null;
   private liveFirmwareVersion = 'N/A';
   private liveFreeHeap: number | null = null;
@@ -109,7 +110,7 @@ export class GasCheckEngine {
     this.storage = storage;
     this.mode = process.env.GASCHECK_DEFAULT_MODE === 'LIVE' ? 'LIVE' : 'DEMO';
     this.seedInitialDemoTelemetry();
-    this.commandTimeoutMs = options.commandTimeoutMs ?? 10_000;
+    this.commandTimeoutMs = options.commandTimeoutMs ?? 30_000;
     if (options.startTimers !== false) this.startSimulationLoop();
     if (options.connectMqtt !== false) this.initMqttClient();
   }
@@ -276,22 +277,26 @@ export class GasCheckEngine {
   }
 
   private handleIncomingLiveEvent(rawString: string, retained = false): void {
-    const pending = this.pendingCommand;
-    if (!pending || retained || Date.now() - pending.sentAt > this.commandTimeoutMs) return;
+    const pending = this.pendingCommand ?? this.timedOutCommand;
+    const late = !this.pendingCommand;
+    if (!pending || retained || Date.now() - pending.sentAt > 120_000) return;
     try {
       const payload = JSON.parse(rawString);
       if (payload.device_id !== pending.request.deviceId) return;
       const command = payload.response === 'PONG' ? 'PING_STATUS' : payload.command;
       if (command !== pending.request.command) return;
+      if (typeof payload.request_id === 'string' && payload.request_id !== pending.requestId) return;
+      if (late && (payload.request_id !== pending.requestId || payload.requested_at !== pending.request.requestedAt)) return;
       if (typeof payload.requested_at === 'number' && payload.requested_at !== pending.request.requestedAt) return;
       if (typeof payload.timestamp === 'number' && payload.timestamp < pending.sentAt) return;
       const accepted = payload.result === 'ACCEPTED' || (command === 'TEST_ALARM' && payload.result === 'EXECUTING') || payload.response === 'PONG';
       if (!accepted && payload.result !== 'REJECTED') return;
-      clearTimeout(pending.timer); this.pendingCommand = null;
+      if (this.pendingCommand) clearTimeout(this.pendingCommand.timer);
+      this.pendingCommand = null; this.timedOutCommand = null;
       this.lastCommandResult = {
         allowed: accepted, status: accepted ? 'ACK' : 'REJECTED',
         code: accepted ? 'MQTT_DEVICE_ACCEPTED' : 'MQTT_DEVICE_REJECTED',
-        reasonVi: accepted ? 'ESP32 đã phản hồi MQTT xác nhận lệnh. Trạng thái cơ cấu tiếp tục theo telemetry.' : `ESP32 từ chối lệnh: ${typeof payload.message === 'string' ? payload.message : 'Điều kiện thiết bị chưa phù hợp.'}`,
+        reasonVi: (late ? 'Phản hồi đến muộn từ ESP32. ' : '') + (accepted ? 'ESP32 đã phản hồi MQTT xác nhận lệnh. Trạng thái cơ cấu tiếp tục theo telemetry.' : `ESP32 từ chối lệnh: ${typeof payload.message === 'string' ? payload.message : 'Điều kiện thiết bị chưa phù hợp.'}`),
         command, timestamp: Date.now(), deviceId: payload.device_id, source: 'LIVE',
       };
       this.broadcastSnapshot();
@@ -662,6 +667,7 @@ export class GasCheckEngine {
     }
     if (this.mode === 'LIVE' && this.pendingCommand) validation = {allowed:false,status:'REJECTED',code:'COMMAND_PENDING',reasonVi:'Đang chờ phản hồi lệnh trước. Vui lòng chờ hết thời gian phản hồi.'};
     if (!validation.allowed && this.pendingCommand) return {validation,snapshot:this.getSnapshot()};
+    this.timedOutCommand = null;
 
     this.lastCommandResult = {
       ...validation,
@@ -728,9 +734,13 @@ export class GasCheckEngine {
         }
       } else if (this.mqttClient && this.mqttBrokerConnected) {
         const sentAt = Date.now();
-        this.pendingCommand = { request:cmdReq, sentAt, timer:setTimeout(() => {
+        const requestId = `${sentAt}-${Math.random().toString(16).slice(2)}`;
+        this.timedOutCommand = null;
+        this.pendingCommand = { request:cmdReq, requestId, sentAt, timer:setTimeout(() => {
+          if (this.pendingCommand?.requestId !== requestId) return;
+          this.timedOutCommand = this.pendingCommand;
           this.pendingCommand = null;
-          this.lastCommandResult = {allowed:false,status:'TIMEOUT',code:'MQTT_RESPONSE_TIMEOUT',reasonVi:'Hết thời gian chờ phản hồi MQTT từ ESP32. Chưa thể xác nhận lệnh đã thực hiện.',command:cmdReq.command,timestamp:Date.now(),deviceId:cmdReq.deviceId,source:'LIVE'};
+          this.lastCommandResult = {allowed:false,status:'TIMEOUT',code:'MQTT_RESPONSE_TIMEOUT',reasonVi:'Chưa nhận phản hồi đúng hạn từ ESP32. Lệnh có thể vẫn đang được xử lý; sẽ cập nhật nếu nhận được phản hồi đến muộn.',command:cmdReq.command,timestamp:Date.now(),deviceId:cmdReq.deviceId,source:'LIVE'};
           this.broadcastSnapshot();
         },this.commandTimeoutMs) };
         this.mqttClient.publish(
@@ -740,6 +750,7 @@ export class GasCheckEngine {
             command: cmdReq.command,
             device_id: cmdReq.deviceId,
             requested_at: cmdReq.requestedAt,
+            request_id: requestId,
           })
         );
       }

@@ -144,7 +144,7 @@ export const TWIN_COMPONENT_META: Record<TwinComponentId, TwinComponentMeta> = {
     category: 'actuator',
     cameraPreset: 'control_panel',
     descriptionVi:
-      'Phát cảnh báo âm thanh tại chỗ: ngắt quãng khi WARNING, hú liên tục khi DANGER, và nhịp báo lỗi khi FAULT.',
+      'Phát cảnh báo âm thanh tại chỗ: ngắt quãng khi WARNING, hai tiếng ngắn mỗi 2 giây khi DANGER, một tiếng nhắc mỗi 2 giây khi RECOVERY, và nhịp báo lỗi khi FAULT.',
     safetyNoteVi:
       'Không cho phép tắt còi cưỡng bức từ giao diện web khi đang có nguy cơ rò rỉ DANGER.',
     clickHintVi: 'Chọn để xem trạng thái còi báo động',

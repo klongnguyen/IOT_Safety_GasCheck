@@ -24,3 +24,12 @@ Van là lệnh điều khiển, không phản hồi vị trí. Event bổ sung a
 ```
 
 Reset chỉ xóa trạng thái cảnh báo khi gas đủ thấp và không khí hết POOR. **Không mở lại van**. Không có lệnh mở van. Web dùng `PING_STATUS`, backend chuyển thành `PING` trước khi gửi.
+
+
+Telemetry có thêm `alarm_phase_ms` tùy chọn (0–1999): vị trí trong chu kỳ còi 2 giây, để dashboard căn nhịp gần đúng với firmware. `buzzer` vẫn là pha GPIO hiện tại (có thể false giữa hai tiếng), không phải chế độ cảnh báo. DANGER dùng hai tiếng 150 ms tại pha 0 và 300 ms; RECOVERY một tiếng 100 ms ở pha 0. MQTT không bảo đảm đồng pha âm thanh tuyệt đối.
+
+
+### Phản hồi lệnh và độ trễ mô phỏng
+Web/Node-RED gửi `request_id`, `requested_at`, `device_id` cùng `cmd`; firmware echo mã và thời điểm trong phản hồi event. Mỗi bên chờ 30 giây. Sau timeout, phản hồi muộn chỉ được cập nhật nếu khớp mã lệnh/thời điểm và trong 120 giây kể từ lúc gửi; bắt đầu lệnh khác sẽ bỏ theo dõi lệnh timeout cũ. Không tự suy diễn ACK từ telemetry NORMAL và không tự gửi lại lệnh. Firmware cũ không echo mã chỉ được hỗ trợ phản hồi trong lúc đang chờ, không hỗ trợ xác nhận muộn.
+
+Firmware gửi telemetry mỗi 1 giây mô phỏng và yêu cầu gửi ngay sau chuyển trạng thái/xử lý lệnh. Bộ lọc 10 mẫu/100 ms, hysteresis, trễ TLS/MQTT và tốc độ Wokwi vẫn ảnh hưởng thời điểm web cập nhật. Log Serial dùng BUZZER=ON/OFF theo pha còi tại thời điểm in; nhãn dashboard mô tả chế độ còi.

@@ -10,3 +10,15 @@ test('only matching non-retained device command replies acknowledge',()=>{const 
 test('test alarm accepted, reset rejected and timeout all show feedback',()=>{let h=harness();h.run('node_fn_safety_interlock_check','{"cmd":"TEST_ALARM"}');assert.match(h.run('node_fn_command_feedback',{device_id:'n19-gascheck-01',command:'TEST_ALARM',result:'EXECUTING'}).payload,/2 giây/);h=harness();h.run('node_fn_safety_interlock_check','TRIGGER_RESET');assert.match(h.run('node_fn_command_feedback',{device_id:'n19-gascheck-01',command:'REQUEST_RESET',result:'REJECTED'}).payload,/từ chối/);h=harness();h.run('node_fn_safety_interlock_check','TRIGGER_RESET');h.timers[0]();assert.match(h.sent[0][1].payload,/Hết thời gian/);});
 
 test('dashboard liveness distinguishes cached values from fresh samples',()=>{const h=harness();assert.match(h.run('node_fn_dashboard_liveness',{}).payload,/MỚI/);h.values.set('lastTelemetryTime',Date.now()-60000);assert.match(h.run('node_fn_dashboard_liveness',{}).payload,/QUÁ HẠN/);h.values.delete('lastTelemetryTime');assert.match(h.run('node_fn_dashboard_liveness',{}).payload,/CHƯA NHẬN/);});
+
+
+test('late correlated dashboard reply updates timeout and cannot match a new pending command',()=>{
+ const h=harness();h.run('node_fn_safety_interlock_check','TRIGGER_RESET');
+ const old=h.values.get('nrCommandPending');h.timers[0]();
+ const reply={device_id:old.device,command:old.command,result:'ACCEPTED',request_id:old.requestId,requested_at:old.sentAt};
+ assert.equal(h.run('node_fn_command_feedback',{...reply,request_id:'wrong'}),null);
+ assert.match(h.run('node_fn_command_feedback',reply).payload,/muộn/);
+ h.run('node_fn_safety_interlock_check','TRIGGER_RESET');
+ assert.equal(h.run('node_fn_command_feedback',reply),null);
+ assert.ok(h.values.get('nrCommandPending'));
+});

@@ -139,7 +139,7 @@ flow.set('buzzerStatus', data.buzzer ? 'ON' : 'OFF');
 var msgGas = { payload: data.gas_filtered, topic: 'gas' };
 var msgState = { payload: 'Trang thai nhan gan nhat: ' + data.state, topic: 'state' };
 var msgWindow = { payload: 'Van gas: ' + (data.valve || data.window) + ' | Quat: ' + data.fan + ' | MQ135: ' + data.air_raw + ' ADC (' + data.air_quality + ')' , topic: 'window' };
-var msgBuzzer = { payload: data.state === 'RECOVERY' ? 'Còi nhắc ngắt quãng' : 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };
+var msgBuzzer = { payload: data.state === 'RECOVERY' ? 'Còi nhắc ngắt quãng' : data.state === 'DANGER' ? 'Cảnh báo tít tít (2 tiếng/2 giây)' : 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };
 
 return [msg, msgGas, msgState, msgWindow, msgBuzzer];""",
         "outputs": 5,
@@ -768,6 +768,47 @@ flows.extend([
     {'id':'node_fn_dashboard_liveness','type':'function','z':'tab_gascheck','name':'Dashboard telemetry age','func':(command_dir/'dashboard_liveness.js').read_text(encoding='utf-8-sig'),'outputs':1,'noerr':0,'x':700,'y':560,'wires':[['ui_text_liveness']]},
     {'id':'ui_text_liveness','type':'ui_text','z':'tab_gascheck','group':'ui_group_actuators','order':4,'width':'6','height':'2','name':'Telemetry freshness','label':'','format':'{{msg.payload}}','layout':'col-center','x':1100,'y':560,'wires':[]}
 ])
+
+# Telegram reliability pipeline: rules -> formatter -> toast/worker -> HTTP -> result.
+for item in flows:
+    if item.get('id') in ('node_fn_automation_escalation', 'node_fn_danger_event_alert'):
+        item['func'] = (command_dir/'alert_rules.js').read_text(encoding='utf-8')
+        item['name'] = 'Cảnh báo đồng bộ từ telemetry/event'
+    if item.get('id') == 'node_fn_air_alert':
+        item['func'] = '// AIR_POOR is handled by alert_rules.js with shared incident de-duplication.\nreturn null;'
+    if item.get('id') == 'node_json_telemetry':
+        item['wires'][0] = [i for i in item['wires'][0] if i != 'node_fn_air_alert']
+    if item.get('id') == 'node_fn_telemetry_processor':
+        item['func'] = item['func'].replace('data.gas_filtered || data.gas_raw || 0','data.gas_filtered')
+        item['func'] = item['func'].replace('// Kiem tra schema toi thieu:', "if (msg.retain || !data || data.device_id !== 'n19-gascheck-01' || data.is_simulation) return null;\n// Kiem tra schema toi thieu:")
+    if item.get('id') == 'node_fn_watchdog':
+        item['func'] = item['func'].replace("flow.set('deviceOffline', true);", "flow.set('deviceOffline', true);\n    if (!wasOffline) flow.set('tgConnectionEpisode',String(Date.now()));\n    info.incident_id = flow.get('tgConnectionEpisode');\n    info.device_id = 'n19-gascheck-01';")
+        item['func'] = item['func'].replace("alert: 'DEVICE_ONLINE',", "alert: 'DEVICE_ONLINE', device_id:'n19-gascheck-01', incident_id:flow.get('tgConnectionEpisode'),")
+    if item.get('id') != 'node_fn_alert_dispatcher':
+        item['wires'] = [[('node_fn_telegram_format' if n == 'node_fn_alert_dispatcher' else n) for n in wire] for wire in item.get('wires',[])]
+    if item.get('id') == 'node_fn_alert_dispatcher':
+        item['func'] = (command_dir/'alert_toast.js').read_text(encoding='utf-8')
+        item['name'] = 'Thông báo Dashboard và chuyển cảnh báo Telegram'
+        item['wires'] = [['ui_toast_alert'],['node_fn_telegram_dispatch']]
+    if item.get('id') == 'ui_toast_alert': item['raw'] = False
+    if item.get('id') == 'node_http_telegram':
+        item['senderr'] = True
+        item['wires'] = [['node_fn_telegram_response']]
+    if item.get('id') == 'node_debug_telegram':
+        item['name'] = 'Telegram: kết quả đã lọc secret'
+        item['active'] = False
+flows.extend([
+    {'id':'node_fn_telegram_format','type':'function','z':'tab_gascheck','name':'Định dạng tin tiếng Việt','func':(command_dir/'telegram_formatter.js').read_text(encoding='utf-8'),'outputs':1,'x':720,'y':650,'wires':[['node_fn_alert_dispatcher']]},
+    {'id':'node_fn_telegram_dispatch','type':'function','z':'tab_gascheck','name':'Telegram: hàng chờ và gửi lại hữu hạn','func':(command_dir/'telegram_dispatcher.js').read_text(encoding='utf-8'),'outputs':3,'x':980,'y':680,'wires':[['node_http_telegram'],['ui_text_telegram_status','node_debug_telegram'],['node_fn_telegram_dispatch']]},
+    {'id':'node_fn_telegram_response','type':'function','z':'tab_gascheck','name':'Kiểm tra kết quả Telegram và lọc secret','func':(command_dir/'telegram_response.js').read_text(encoding='utf-8'),'outputs':1,'x':1240,'y':620,'wires':[['node_fn_telegram_dispatch']]},
+    {'id':'node_catch_telegram','type':'catch','z':'tab_gascheck','name':'Lỗi mạng Telegram','scope':['node_http_telegram'],'uncaught':False,'x':1000,'y':740,'wires':[['node_fn_telegram_response']]},
+    {'id':'node_inject_telegram_health','type':'inject','z':'tab_gascheck','name':'Trạng thái Telegram (không gửi tin)','props':[{'p':'_tgTick','v':'true','vt':'bool'}],'repeat':'30','once':True,'onceDelay':'1','x':700,'y':740,'wires':[['node_fn_telegram_dispatch']]},
+    {'id':'node_inject_telegram_test','type':'inject','z':'tab_gascheck','name':'Gửi 1 tin KIỂM TRA Telegram','props':[{'p':'payload','v':'{"alert":"TEST","device_id":"n19-gascheck-01"}','vt':'json'}],'repeat':'','once':False,'onceDelay':0.1,'x':700,'y':800,'wires':[['node_fn_telegram_format']]},
+    {'id':'ui_text_telegram_status','type':'ui_text','z':'tab_gascheck','group':'ui_group_control','order':4,'width':6,'height':2,'name':'Trạng thái gửi Telegram','label':'Telegram','format':'{{msg.payload}}','layout':'col-center','x':1260,'y':740,'wires':[]}
+])
+
+from layout_vi import apply_layout
+apply_layout(flows)
 
 with open("nodered/flows.json", "w", encoding="utf-8") as f:
     json.dump(flows, f, indent=2, ensure_ascii=False)
