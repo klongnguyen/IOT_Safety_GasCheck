@@ -130,6 +130,7 @@ public:
       doc["sensor_fault"] = (stateMgr.getState() == STATE_FAULT);
       stateMgr.unlock();
       doc["uptime_sec"] = currentMillis / 1000;
+      doc["alarm_phase_ms"] = currentMillis % 2000;
 
       char buffer[640];
       serializeJson(doc, buffer, sizeof(buffer));

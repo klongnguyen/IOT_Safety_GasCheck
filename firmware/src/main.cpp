@@ -138,7 +138,7 @@ void loop() {
                   globalFilteredADC, air, poor ? "POOR" : "OK");
     Serial.printf("         VALVE=%s | FAN=%s | BUZZER=%s | LED=%s\r\n",
                   latched ? "CLOSED" : "OPEN", fan ? "ON" : "OFF",
-                  state == STATE_RECOVERY ? "Còi nhắc ngắt quãng" : buzzer ? "ON" : "OFF", led);
+                  state == STATE_RECOVERY ? "Còi nhắc ngắt quãng" : state == STATE_DANGER ? "Tit tit (2 nhip/2s)" : buzzer ? "ON" : "OFF", led);
   }
   // Yield between checks; sampling still runs every 100 ms.
   // Avoid a busy loop consuming simulator CPU needed by its network gateway.

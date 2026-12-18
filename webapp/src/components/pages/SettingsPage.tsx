@@ -165,6 +165,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     const next = !soundEnabled;
                     setSoundEnabled(next);
                     soundAndNotificationService.setSoundEnabled(next);
+                    if (next) void soundAndNotificationService.activateAudio();
                   }}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     soundEnabled

@@ -336,6 +336,29 @@ export default function App() {
   const esp32Online = snapshot?.esp32Health.online ?? false;
   const mqttConnected = snapshot?.mqttStatus.connected ?? false;
 
+  useEffect(() => {
+    soundAndNotificationService.startSafetyMonitor();
+    const unlock = () => {
+      if (soundAndNotificationService.isSoundEnabled()) {
+        void soundAndNotificationService.activateAudio();
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      soundAndNotificationService.stopSafetyMonitor();
+    };
+  }, []);
+
+  useEffect(() => {
+    soundAndNotificationService.updateSafetyState(
+      effectiveStateInfo.effectiveState,
+      telemetry?.alarm_phase_ms ?? ((telemetry?.uptime_sec ?? 0) * 1000) % 2000,
+    );
+  }, [effectiveStateInfo.effectiveState, telemetry?.timestamp, telemetry?.alarm_phase_ms, mode]);
+
   const lastUpdateStr = telemetry?.timestamp
     ? new Date(telemetry.timestamp).toLocaleTimeString('vi-VN', {
         hour: '2-digit',

@@ -24,3 +24,6 @@ Van là lệnh điều khiển, không phản hồi vị trí. Event bổ sung a
 ```
 
 Reset chỉ xóa trạng thái cảnh báo khi gas đủ thấp và không khí hết POOR. **Không mở lại van**. Không có lệnh mở van. Web dùng `PING_STATUS`, backend chuyển thành `PING` trước khi gửi.
+
+
+Telemetry có thêm `alarm_phase_ms` tùy chọn (0–1999): vị trí trong chu kỳ còi 2 giây, để dashboard căn nhịp gần đúng với firmware. `buzzer` vẫn là pha GPIO hiện tại (có thể false giữa hai tiếng), không phải chế độ cảnh báo. DANGER dùng hai tiếng 150 ms tại pha 0 và 300 ms; RECOVERY một tiếng 100 ms ở pha 0. MQTT không bảo đảm đồng pha âm thanh tuyệt đối.

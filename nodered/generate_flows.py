@@ -139,7 +139,7 @@ flow.set('buzzerStatus', data.buzzer ? 'ON' : 'OFF');
 var msgGas = { payload: data.gas_filtered, topic: 'gas' };
 var msgState = { payload: 'Trang thai nhan gan nhat: ' + data.state, topic: 'state' };
 var msgWindow = { payload: 'Van gas: ' + (data.valve || data.window) + ' | Quat: ' + data.fan + ' | MQ135: ' + data.air_raw + ' ADC (' + data.air_quality + ')' , topic: 'window' };
-var msgBuzzer = { payload: data.state === 'RECOVERY' ? 'Còi nhắc ngắt quãng' : 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };
+var msgBuzzer = { payload: data.state === 'RECOVERY' ? 'Còi nhắc ngắt quãng' : data.state === 'DANGER' ? 'Cảnh báo tít tít (2 tiếng/2 giây)' : 'Coi bao dong: ' + (data.buzzer ? 'ON' : 'OFF'), topic: 'buzzer' };
 
 return [msg, msgGas, msgState, msgWindow, msgBuzzer];""",
         "outputs": 5,
