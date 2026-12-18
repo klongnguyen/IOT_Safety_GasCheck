@@ -101,3 +101,14 @@ Chưa xác minh đăng nhập MQTT Cloud, telemetry Wokwi → Cloud → web/Node
 Đổi các tin gas nguy hiểm/kéo dài, hồi phục, không khí kém, cảm biến bất thường, mất/kết nối lại, đặt lại cảnh báo và tin thử sang lời dễ hiểu. Tin mặc định không có ESP32/telemetry/MQTT/MQ2/MQ135/ADC, số đo thô hay mã thiết bị/sự kiện. Chi tiết kỹ thuật chỉ được nối thêm khi TELEGRAM_DEBUG=true; TELEGRAM_LOCATION cho phép đặt tên khu vực quen thuộc.
 
 25 kiểm thử Node-RED pass: kiểm tra toàn bộ loại tin ở chế độ thường không lộ thuật ngữ kỹ thuật, chế độ debug có đủ dữ liệu chẩn đoán, cùng các hồi quy chống trùng/gửi lại/trạng thái cũ. Không thay logic gửi, điều kiện an toàn hay flow MQTT. Không phát thêm cảnh báo giả hoặc gửi tin thử thật trong lượt đổi câu chữ này.
+
+
+## Bố cục Node-RED và Việt hóa flow
+
+Flow được chia 6 khu có nhãn/màu riêng; dùng các cặp nút liên kết có tên thay dây xuyên toàn sơ đồ. Đã đối chiếu mọi cổng ra còn hoạt động với flow trước: sau khi giải các liên kết, đích xử lý giữ nguyên, gồm lệnh, phản hồi, cảnh báo và vòng gửi lại Telegram. Hai node cũ không dùng đã bỏ khỏi flow chuẩn. Host/port/TLS/credential và các giá trị giao thức không đổi.
+
+Tên node, nhóm, nút, trạng thái hiển thị và bảng nhật ký của GasCheck đã Việt hóa. Bản tin gốc giữ ở bảng chẩn đoán của editor, không trộn vào bảng nhật ký người dùng; dữ liệu HTML được escape. Thời điểm nhận mẫu và giá trị trạng thái dùng cho interlock không thay khi chỉ làm mới chữ. Các tên/menu của chính Node-RED theo bộ cài hiện tại; bộ cài không có locale tiếng Việt.
+
+28 kiểm thử Node-RED pass, gồm kiểm tra đường đi qua các liên kết, đủ nhóm/không thiếu node, cấu hình Cloud, bản dịch không đổi trạng thái thô và an toàn HTML. Đã xem trực tiếp editor/dashboard trên trình duyệt và cập nhật runtime bằng API revision v2, giữ cấu hình broker/TLS; backup trước triển khai nằm trong cache runtime. Chưa commit/push các thay đổi này.
+
+Nhật ký dashboard: nhóm riêng 18 ô, ở hàng dưới toàn bộ ba khu phía trên. Đã triển khai vào runtime đang chạy và kiểm tra trình duyệt ở 1440/1100/390 px: không chồng lấn, bảng sử dụng hết chiều rộng container, không có cuộn ngang. 28 kiểm thử Node-RED vẫn đạt. Không gửi lệnh thiết bị hay tin Telegram trong lượt chỉnh bố cục này.

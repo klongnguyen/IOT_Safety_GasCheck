@@ -25,22 +25,25 @@ target = Path(args.runtime_dir).resolve()
 target.mkdir(parents=True, exist_ok=True)
 backup = target / ('before-telegram-' + datetime.now().strftime('%Y%m%d-%H%M%S') + '.json')
 backup.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding='utf-8')
-changed = ['node_fn_automation_escalation', 'node_fn_danger_event_alert', 'node_fn_air_alert',
-           'node_json_telemetry', 'node_fn_telemetry_processor', 'node_fn_watchdog',
-           'node_fn_alert_dispatcher', 'ui_toast_alert', 'node_http_telegram', 'node_debug_telegram']
-new = [n['id'] for n in source if n['id'].startswith(
-    ('node_fn_telegram_', 'node_catch_telegram', 'node_inject_telegram_', 'ui_text_telegram_'))]
-for nid in changed + new:
+# Copy project-owned nodes, including layout groups and links. Keep unrelated nodes.
+changed = list(expected)
+new = []
+for nid in ['node_fn_air_alert','node_debug_blocked']:
+    incoming=any(nid in wire for n in snapshot['flows'] for wire in n.get('wires',[]))
+    if nid in current and not incoming:
+        snapshot['flows']=[n for n in snapshot['flows'] if n['id']!=nid]
+        del current[nid]
+for nid in changed:
     item = dict(expected[nid])
     if nid in current:
-        old = current[nid]
-        for position in ['x', 'y']:
-            if position in old:
-                item[position] = old[position]
-        old.update(item)
+        old=current[nid]
+        if nid in ['mqtt_broker_hivemq','tls_hivemq']:
+            old['name']=item['name'] # Preserve connection and credential configuration verbatim.
+        else:
+            old.update(item)
     else:
         snapshot['flows'].append(item)
-        current[nid] = item
+        current[nid]=item
 flow_file = target / 'flows.json'
 flow_file.write_text(json.dumps(snapshot['flows'], ensure_ascii=False, indent=2), encoding='utf-8')
 envfile = root / '.env'

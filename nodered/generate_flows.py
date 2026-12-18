@@ -807,6 +807,9 @@ flows.extend([
     {'id':'ui_text_telegram_status','type':'ui_text','z':'tab_gascheck','group':'ui_group_control','order':4,'width':6,'height':2,'name':'Trạng thái gửi Telegram','label':'Telegram','format':'{{msg.payload}}','layout':'col-center','x':1260,'y':740,'wires':[]}
 ])
 
+from layout_vi import apply_layout
+apply_layout(flows)
+
 with open("nodered/flows.json", "w", encoding="utf-8") as f:
     json.dump(flows, f, indent=2, ensure_ascii=False)
 print("Generated nodered/flows.json successfully!")

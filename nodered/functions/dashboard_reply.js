@@ -1,5 +1,6 @@
 var data = msg.payload;
 if (typeof data === 'string') { try { data = JSON.parse(data); } catch (e) { return null; } }
+var commandLabel=data&&data.command==='REQUEST_RESET'?'đặt lại cảnh báo':'thử còi báo động';
 var active = flow.get('nrCommandPending');
 var pending = active || flow.get('nrTimedOutCommand');
 var late = !active;
@@ -10,6 +11,6 @@ if (data.result !== 'ACCEPTED' && data.result !== 'REJECTED' && !(data.command =
 flow.set('nrCommandPending',null);
 flow.set('nrTimedOutCommand',null);
 var prefix = late ? 'Phản hồi đến muộn. ' : '';
-if (data.result === 'REJECTED') return {payload:prefix+'ESP32 từ chối '+data.command+'. '+(data.message || 'Điều kiện chưa phù hợp.')};
-if (data.command === 'TEST_ALARM') return {payload:prefix+'ESP32 đã nhận TEST_ALARM: đang thử còi trong 2 giây. Quan sát/nghe Buzzer trong Wokwi.'};
-return {payload:prefix+'ESP32 đã xác nhận Reset cảnh báo. Van gas vẫn giữ đóng; chờ telemetry cập nhật.'};
+if (data.result === 'REJECTED') return {payload:prefix+'Thiết bị từ chối '+commandLabel+'. Điều kiện an toàn chưa phù hợp; kiểm tra các chỉ số và trạng thái thiết bị.'};
+if (data.command === 'TEST_ALARM') return {payload:prefix+'Thiết bị đã nhận yêu cầu thử còi: đang thử còi trong 2 giây. Quan sát và nghe còi trong mô phỏng.'};
+return {payload:prefix+'Thiết bị đã xác nhận đặt lại cảnh báo. Van gas vẫn giữ đóng; đang chờ số liệu mới.'};

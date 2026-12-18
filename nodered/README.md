@@ -148,7 +148,7 @@ Phản hồi lệnh hiện được đối chiếu thêm `request_id` và `reque
 5. Dừng riêng Node-RED cũ và chạy `./nodered/start-nodered.ps1`. Không cần dừng web 3000. `.env` rỗng không xóa biến hợp lệ từ môi trường cha; dùng `TELEGRAM_ENABLED=false` để tắt chủ động.
 6. Trong editor Node-RED, bấm inject **Gửi 1 tin KIỂM TRA Telegram** để thử đúng pipeline. Đọc dòng Telegram trên `/ui/`: “Đang gửi”, “Đã gửi”, “Gửi thất bại” hoặc “Chưa cấu hình”. Không chỉ nhìn Debug HTTP 200: cần API ok:true.
 
-`python nodered/prepare_telegram_runtime.py` lấy snapshot runtime và chuẩn bị bản có backup ở E:/CodexBuildCache/nodered/telegram-runtime, giữ các node khác, broker/TLS và vị trí node. Script chỉ chuẩn bị, không dừng tiến trình, không gửi tin. Nó điền biến local `NODERED_FLOW_FILE` để launcher dùng đúng runtime đã bảo toàn. Chạy generator trước khi chuẩn bị; nếu có sửa source sau đó cần chuẩn bị/deploy lại. Trước khi khởi động lại, bảo đảm không có người khác đang Deploy cùng lúc.
+`python nodered/prepare_telegram_runtime.py` lấy snapshot runtime và chuẩn bị bản có backup ở E:/CodexBuildCache/nodered/telegram-runtime, giữ các node ngoài dự án, broker/TLS; áp dụng bố cục của source cho các node GasCheck. Script chỉ chuẩn bị, không dừng tiến trình, không gửi tin. Nó điền biến local `NODERED_FLOW_FILE` để launcher dùng đúng runtime đã bảo toàn. Chạy generator trước khi chuẩn bị; nếu có sửa source sau đó cần chuẩn bị/deploy lại. Trước khi khởi động lại, bảo đảm không có người khác đang Deploy cùng lúc.
 
 Mẫu tin gồm tiêu đề tiếng Việt, thiết bị, MQ2 raw/filtered và MQ135 nếu có, lệnh van/quạt, mô tả còi và giờ nhận tại Node-RED (Asia/Ho_Chi_Minh). Thiếu dữ liệu ghi rõ, không gán 0 hay NORMAL. Lệnh van đóng chỉ là mô phỏng, chưa có cảm biến xác nhận cơ khí.
 
@@ -164,3 +164,14 @@ Mặc định tin chỉ gồm: chuyện gì đang xảy ra, tên khu vực, hàn
 - `TELEGRAM_LOCATION="Bếp gia đình"`: tên khu vực hiển thị thay cho mã thiết bị, có thể đổi thành “Bếp tầng 1” hoặc tên phù hợp.
 
 Sau khi đổi biến môi trường, chạy lại launcher Node-RED để nạp cấu hình. Không cần bật debug để nhận cảnh báo lỗi: các tin lỗi vẫn được gửi bình thường bằng ngôn ngữ dễ hiểu.
+
+
+## Bố cục trình biên tập bằng tiếng Việt
+
+Flow chia thành 6 khu đánh số: (1) số liệu cảm biến và hiển thị; (2) sự kiện và nhật ký; (3) điều khiển và phản hồi; (4) giám sát kết nối; (5) nội dung và phân phối cảnh báo; (6) gửi Telegram và kiểm tra kết quả. Đọc trái sang phải trong mỗi khu. Các nút mũi tên có cùng tên là liên kết giữa các khu, thay cho dây chạy dài qua toàn sơ đồ; nhấp đúp để xem nơi đến/đi.
+
+Tên node, nhóm, nút và trạng thái do GasCheck quản lý được Việt hóa. Bảng nhật ký hiển thị mô tả tiếng Việt; bản tin gốc giữ trong node “Xem sự kiện nhận được” ở bảng chẩn đoán của editor. Topic/mã lệnh/giá trị giao thức không đổi. Các nút/menu/trạng thái tích hợp của Node-RED (như Deploy, inject, connected) theo gói ngôn ngữ của bộ cài; bản hiện tại không có locale tiếng Việt.
+
+`nodered/layout_vi.py` là nơi quản lý tên và tọa độ. Sau khi sửa, chạy `python nodered/generate_flows.py`, rồi kiểm tra `node --test tests/nodered*.test.mjs`. Hai node cũ không được sử dụng đã bỏ khỏi flow chuẩn. Script prepare runtime giữ lại node ngoài dự án và broker/TLS, đưa nhóm/nút liên kết của source vào runtime. Script vá phản hồi lệnh cũ kiểm tra topology trước khi cập nhật để không thêm đường phản hồi trùng.
+
+Bảng nhật ký ở dashboard là nhóm riêng rộng 18 ô, nằm dưới ba nhóm giám sát/điều khiển. Bố cục lưới tách hàng nhật ký khỏi cơ chế tự lấp khoảng trống; màn hình nhỏ chuyển còn hai hoặc một cột. Bảng cuộn dọc và tự xuống dòng nội dung dài.
