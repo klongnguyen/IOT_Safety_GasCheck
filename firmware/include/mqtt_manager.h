@@ -15,6 +15,7 @@ private:
   GasStateManager& stateMgr;
 
   bool wasMqttConnected = false;
+  bool telemetryRequested = false;
   unsigned long lastReconnectAttempt;
   unsigned long lastTelemetryPublish;
   unsigned long lastStatusHeartbeat;
@@ -105,12 +106,15 @@ public:
     }
   }
 
+  void requestTelemetry() { telemetryRequested = true; }
+
   // Publish periodic telemetry
   void publishTelemetry(int rawADC, int filteredADC, unsigned long currentMillis) {
     if (!client.connected()) return;
 
-    if (currentMillis - lastTelemetryPublish >= TELEMETRY_INTERVAL_MS) {
+    if (telemetryRequested || currentMillis - lastTelemetryPublish >= TELEMETRY_INTERVAL_MS) {
       lastTelemetryPublish = currentMillis;
+      telemetryRequested = false;
 
       JsonDocument doc;
       doc["device_id"] = DEVICE_ID;
@@ -194,7 +198,10 @@ public:
       return;
     }
 
+    const char* target = doc["device_id"] | DEVICE_ID;
+    if (strcmp(target, DEVICE_ID) != 0) return;
     const char* cmd = doc["cmd"] | "";
+    requestTelemetry();
     Serial.printf("[COMMAND] %.32s\r\n", cmd);
 
     // 1. Command: REQUEST_RESET
@@ -202,10 +209,13 @@ public:
       Serial.println("[SAFETY-INTERLOCK] Dang kiem tra dieu kien an toan de RESET...");
       stateMgr.lock();
       bool resetOk = stateMgr.attemptReset(currentGas);
+      stateMgr.updateActuators(millis());
       stateMgr.unlock();
 
       JsonDocument resp;
       resp["device_id"] = DEVICE_ID;
+      if (doc["request_id"].is<const char*>()) resp["request_id"] = doc["request_id"].as<const char*>();
+      if (doc["requested_at"].is<uint64_t>()) resp["requested_at"] = doc["requested_at"].as<uint64_t>();
       resp["command"] = "REQUEST_RESET";
 
       if (resetOk) {
@@ -222,7 +232,7 @@ public:
         Serial.println("[SAFETY-INTERLOCK] => TU CHOI: Gas van nguy hiem, khoa reset an toan!");
       }
 
-      char respBuf[256];
+      char respBuf[640];
       serializeJson(resp, respBuf);
       client.publish(TOPIC_EVENT, respBuf);
     }
@@ -231,14 +241,17 @@ public:
       Serial.println("[COMMAND] Kich hoat TEST ALARM trong 2 giay...");
       stateMgr.lock();
       stateMgr.startTestAlarm(2000);
+      stateMgr.updateActuators(millis());
       stateMgr.unlock();
 
       JsonDocument resp;
       resp["device_id"] = DEVICE_ID;
+      if (doc["request_id"].is<const char*>()) resp["request_id"] = doc["request_id"].as<const char*>();
+      if (doc["requested_at"].is<uint64_t>()) resp["requested_at"] = doc["requested_at"].as<uint64_t>();
       resp["command"] = "TEST_ALARM";
       resp["result"] = "EXECUTING";
       resp["duration_ms"] = 2000;
-      char respBuf[160];
+      char respBuf[640];
       serializeJson(resp, respBuf);
       client.publish(TOPIC_EVENT, respBuf);
     }
@@ -246,9 +259,11 @@ public:
     else if (strcmp(cmd, "PING") == 0) {
       JsonDocument resp;
       resp["device_id"] = DEVICE_ID;
+      if (doc["request_id"].is<const char*>()) resp["request_id"] = doc["request_id"].as<const char*>();
+      if (doc["requested_at"].is<uint64_t>()) resp["requested_at"] = doc["requested_at"].as<uint64_t>();
       resp["response"] = "PONG";
       resp["uptime_sec"] = millis() / 1000;
-      char respBuf[128];
+      char respBuf[640];
       serializeJson(resp, respBuf);
       client.publish(TOPIC_EVENT, respBuf);
     } else {

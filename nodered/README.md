@@ -119,7 +119,7 @@ Mở chat với bot và nhấn Start trước khi thử. Import flows.json, Depl
 Kiểm thử logic không cần bot thật: `node --test tests/nodered.test.mjs` từ repo root. Kiểm thử này không chứng minh Telegram đã nhận được tin hoặc Node-RED đã Deploy. Nếu sửa generator, tái tạo flow bằng `python nodered/generate_flows.py` từ repo root.
 ## Phản hồi hai nút điều khiển — cập nhật 12/12/2026
 
-Cả Reset và Test còi đi qua một bộ điều phối lệnh. Dashboard có dòng Kết quả lệnh và thông báo nổi: đang gửi/chờ ESP32, chấp nhận/từ chối, hoặc timeout 10 giây. Gửi MQTT không được coi là ESP32 đã xác nhận.
+Cả Reset và Test còi đi qua một bộ điều phối lệnh. Dashboard có dòng Kết quả lệnh và thông báo nổi: đang gửi/chờ ESP32, chấp nhận/từ chối, hoặc timeout 30 giây. Gửi MQTT không được coi là ESP32 đã xác nhận.
 
 Reset chỉ gửi khi telemetry còn mới (<45 giây), trạng thái RECOVERY, MQ2 raw/filtered trong (25,1300), MQ135 có trạng thái NORMAL. Lệnh thử còi được chặn khi đang DANGER hoặc chưa có dữ liệu mới. Reset không mở lại van.
 
@@ -140,3 +140,6 @@ Flow hiện hành dùng `wittytawny-b506545c.a01.euc1.aws.hivemq.cloud:8883`, TL
 Launcher giữ ưu tiên IPv4 trong tiến trình con, kiểm tra cổng 1880 để không chạy trùng và giữ biến Telegram hiện có nếu `.env` không ghi đè. Script không tự dừng bất kỳ tiến trình nào.
 
 Các kết quả thử trên broker public trước đây chỉ là lịch sử. Phiên Cloud cần xác minh lại end-to-end sau khi điền mật khẩu. Web vẫn hiển thị cảnh báo khẩn theo trạng thái hiện tại DANGER/FAULT; kết quả lệnh hoàn tất tự ẩn sau 10 giây.
+
+
+Phản hồi lệnh hiện được đối chiếu thêm `request_id` và `requested_at`. Chờ 30 giây; nếu timeout, phản hồi muộn đúng mã được cập nhật trong 120 giây kể từ lúc gửi, miễn chưa bắt đầu lệnh khác. Firmware cũ thiếu mã không được dùng để xác nhận muộn.

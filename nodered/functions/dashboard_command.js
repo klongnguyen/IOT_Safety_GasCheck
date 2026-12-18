@@ -7,7 +7,7 @@ if (!command) {
 function feedback(text) { return [null, {payload:text}]; }
 if (command !== 'REQUEST_RESET' && command !== 'TEST_ALARM') return feedback('Lệnh không được hỗ trợ.');
 var pending = flow.get('nrCommandPending');
-if (pending && Date.now() - pending.sentAt < 10000) return feedback('Đang chờ phản hồi lệnh trước. Vui lòng chờ.');
+if (pending && Date.now() - pending.sentAt < 30000) return feedback('Đang chờ phản hồi lệnh trước. Vui lòng chờ.');
 var last = flow.get('lastTelemetryTime');
 if (!last || Date.now() - last > 45000) return feedback('Không gửi lệnh: chưa có telemetry mới hoặc ESP32 đã mất kết nối.');
 if (command === 'REQUEST_RESET') {
@@ -19,15 +19,18 @@ if (command === 'REQUEST_RESET') {
     }
 }
 if (command === 'TEST_ALARM' && flow.get('currentState') === 'DANGER') return feedback('ESP32 đang DANGER, còi đã báo động; không cần thử còi.');
-var request = {command:command, device:'n19-gascheck-01', sentAt:Date.now()};
+var sentAt = Date.now();
+var request = {command:command, device:'n19-gascheck-01', sentAt:sentAt, requestId:String(sentAt)+'-'+Math.random().toString(16).slice(2)};
+flow.set('nrTimedOutCommand',null);
 flow.set('nrCommandPending', request);
 node.status({fill:'yellow',shape:'ring',text:'chờ ESP32: '+command});
 setTimeout(function() {
     var current = flow.get('nrCommandPending');
-    if (current && current.sentAt === request.sentAt && current.command === request.command) {
+    if (current && current.requestId === request.requestId && current.command === request.command) {
+        flow.set('nrTimedOutCommand', current);
         flow.set('nrCommandPending', null);
         node.status({fill:'red',shape:'ring',text:'timeout: '+command});
-        node.send([null, {payload:'Hết thời gian chờ ESP32 xác nhận '+command+' (10 giây). Kiểm tra Wokwi/MQTT; chưa xác nhận lệnh thành công.'}]);
+        node.send([null, {payload:'Hết thời gian chờ ESP32 xác nhận '+command+' (30 giây). Lệnh có thể còn được xử lý; sẽ cập nhật phản hồi muộn nếu đúng mã lệnh.'}]);
     }
-},10000);
-return [{payload:JSON.stringify({cmd:command}),retain:false}, {payload:'Đang gửi '+command+' — chờ phản hồi MQTT từ ESP32…'}];
+},30000);
+return [{payload:JSON.stringify({cmd:command,device_id:request.device,request_id:request.requestId,requested_at:request.sentAt}),retain:false}, {payload:'Đang gửi '+command+' — chờ phản hồi MQTT từ ESP32…'}];

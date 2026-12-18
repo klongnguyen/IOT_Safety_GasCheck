@@ -74,3 +74,7 @@ Mở firmware/ trong VS Code và chạy Wokwi: Start Simulator. File .bin/.elf �
 Kiểm thử trên bản tích hợp: 23 test web, TypeScript và build web; 10 test Node-RED; FSM native (còi PWM, test hết hạn, chốt van, an toàn cục bộ); cú pháp hai launcher PowerShell. TLS handshake từ máy tính tới host Cloud port 8883 thành công (TLS 1.3).
 
 Chưa xác minh đăng nhập MQTT Cloud, telemetry Wokwi → Cloud → web/Node-RED, downlink và gửi Telegram thực tế trên Cloud: máy local chưa được điền mật khẩu. TLS handshake không thay thế kiểm thử xác thực MQTT hay kết nối từ Wokwi. Không dừng web 3000 hoặc chuyển broker của runtime đang chạy trong lượt tích hợp này. Cần điền ba file cấu hình local theo TEAM_QUICKSTART, build/chạy lại và thử end-to-end.
+
+
+## Cập nhật xử lý phản hồi muộn
+Đã kiểm thử hồi quy web và Node-RED: timeout rồi phản hồi đúng mã → ACK; sai mã/retained bị bỏ qua; phản hồi cũ không xác nhận lệnh mới; ACK không tự thay trạng thái telemetry. Thời gian chờ mặc định 30 giây, cửa sổ nhận muộn 120 giây. Telemetry định kỳ 1 giây và gửi ngay khi đổi trạng thái/xử lý lệnh; Serial trả về nhãn BUZZER=ON/OFF. Bộ lọc và điều kiện reset không thay đổi. Chưa đo độ trễ end-to-end Wokwi/Cloud với firmware mới; cần build/chạy lại Wokwi và backend để áp dụng đồng bộ.
