@@ -28,7 +28,7 @@ test('poor-air event and sustained-danger escalation remain active',()=>{
 
 
 test('MQ135 warning can trigger while gas state already WARNING',()=>{
- context.clear();assert.equal(run('node_fn_automation_escalation',{device_id:'n19-gascheck-01',gas_filtered:1800,state:'WARNING',air_raw:680,air_quality:'NORMAL'}),null);
+ context.clear();assert.equal(run('node_fn_automation_escalation',{device_id:'n19-gascheck-01',gas_filtered:1800,state:'WARNING',air_raw:680,air_quality:'NORMAL'}).payload.alert,'GAS_WARNING');
  assert.equal(run('node_fn_automation_escalation',{device_id:'n19-gascheck-01',gas_filtered:1800,state:'WARNING',air_raw:2600,air_quality:'POOR'}).payload.alert,'AIR_POOR');
  assert.equal(run('node_fn_automation_escalation',{device_id:'n19-gascheck-01',gas_filtered:1800,state:'WARNING',air_raw:2600,air_quality:'POOR'}),null);
 });

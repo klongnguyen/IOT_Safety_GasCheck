@@ -16,7 +16,7 @@ const one=r=>Array.isArray(r)?r[0][0]:r;
 const danger={alert:'GAS_DANGER',device_id:'n19-gascheck-01',incident_id:'incident-1',state:'DANGER',gas_raw:3100,gas_filtered:2800,valve:'CLOSED',fan:true};
 test('normal Telegram messages are friendly and never expose technical jargon or raw readings',()=>{
  const h=harness();
- for(const code of ['GAS_DANGER','SUSTAINED_DANGER_ESCALATION','GAS_RECOVERY','AIR_POOR','SENSOR_FAULT','DEVICE_OFFLINE','DEVICE_ONLINE','ALARM_RESET','TEST']){
+ for(const code of ['GAS_WARNING','GAS_NORMAL','AIR_NORMAL','GAS_DANGER','SUSTAINED_DANGER_ESCALATION','GAS_RECOVERY','AIR_POOR','SENSOR_FAULT','DEVICE_OFFLINE','DEVICE_ONLINE','ALARM_RESET','TEST']){
   const text=h.format({...danger,alert:code})._tgAlert.text;
   assert.match(text,/Bếp gia đình/);assert.match(text,/Thời gian:/);
   assert.doesNotMatch(text,/ESP32|telemetry|MQTT|MQ2|MQ135|ADC|firmware|heuristic|n19-gascheck|GAS_DANGER|3100|2800|ppm|AQI/i);
@@ -44,11 +44,11 @@ test('event/telemetry deduplicate same incident; startup DANGER and a new incide
 test('sustained danger uses elapsed time at 0.5/1/2 second telemetry intervals',()=>{
  for(const interval of [500,1000,2000]){
   const h=harness();h.run('node_fn_automation_escalation',{payload:sample()});
-  for(let t=interval;t<6000;t+=interval){h.setNow(1_000_000+t);assert.equal(h.run('node_fn_automation_escalation',{payload:sample()}),null);}
-  h.setNow(1_006_000);assert.equal(one(h.run('node_fn_automation_escalation',{payload:sample()})).payload.rule,'SUSTAINED_DANGER_ESCALATION');
-  h.setNow(1_030_000);assert.equal(h.run('node_fn_automation_escalation',{payload:sample()}),null);
-  h.setNow(1_065_999);assert.equal(h.run('node_fn_automation_escalation',{payload:sample()}),null);
-  h.setNow(1_066_000);assert.ok(h.run('node_fn_automation_escalation',{payload:sample()}));
+  for(let t=interval;t<20000;t+=interval){h.setNow(1_000_000+t);assert.equal(h.run('node_fn_automation_escalation',{payload:sample()}),null);}
+  h.setNow(1_020_000);assert.equal(one(h.run('node_fn_automation_escalation',{payload:sample()})).payload.rule,'SUSTAINED_DANGER_ESCALATION');
+  h.setNow(1_050_000);assert.equal(h.run('node_fn_automation_escalation',{payload:sample()}),null);
+  h.setNow(1_079_999);assert.equal(h.run('node_fn_automation_escalation',{payload:sample()}),null);
+  h.setNow(1_080_000);assert.ok(h.run('node_fn_automation_escalation',{payload:sample()}));
  }
 });
 test('missing configuration reports status without marking delivery success or leaking token',()=>{
@@ -120,7 +120,7 @@ test('danger after a stale telemetry gap starts a new observation instead of cou
  h.setNow(h.now()+50000);
  const resumed=one(h.run('node_fn_automation_escalation',{payload:sample()})).payload;
  assert.equal(resumed.alert,'GAS_DANGER');assert.notEqual(resumed.incident_id,first.incident_id);
- h.setNow(h.now()+5999);assert.equal(h.run('node_fn_automation_escalation',{payload:sample()}),null);
+ h.setNow(h.now()+19999);assert.equal(h.run('node_fn_automation_escalation',{payload:sample()}),null);
  h.setNow(h.now()+1);assert.equal(one(h.run('node_fn_automation_escalation',{payload:sample()})).payload.rule,'SUSTAINED_DANGER_ESCALATION');
 });
 
@@ -129,4 +129,33 @@ test('sensor FAULT fallback reports actual zero ADC without turning it into miss
  const h=harness();const fault=one(h.run('node_fn_automation_escalation',{payload:sample('FAULT',{gas_raw:0,gas_filtered:0})}));
  assert.equal(fault.payload.alert,'SENSOR_FAULT');
  const text=h.run('node_fn_telegram_format',{payload:fault.payload},{TELEGRAM_DEBUG:'true'})._tgAlert.text;assert.match(text,/cần được kiểm tra/);assert.match(text,/thô 0 ADC/);
+});
+test('gas warning clears without reset and duplicate events stay silent',()=>{
+ const h=harness();
+ const read=(state,gas_filtered)=>h.run('node_fn_automation_escalation',{payload:sample(state,{gas_filtered})});
+ assert.equal(read('NORMAL',843),null);
+ assert.equal(read('WARNING',1500).payload.alert,'GAS_WARNING');
+ assert.equal(read('WARNING',1300),null);
+ assert.equal(read('NORMAL',1299).payload.alert,'GAS_NORMAL');
+ assert.equal(read('NORMAL',843),null);
+ read('WARNING',1600);
+ assert.equal(read('DANGER',2800).payload.alert,'GAS_DANGER');
+});
+test('air and gas warnings recover independently even while the state stays WARNING',()=>{
+ const h=harness();
+ const read=(gas_filtered,air_raw,state='WARNING')=>h.run('node_fn_automation_escalation',{payload:sample(state,{gas_filtered,air_raw,air_quality:undefined})});
+ assert.equal(read(843,2200).payload.alert,'AIR_POOR');
+ assert.equal(read(843,1800),null);
+ assert.equal(read(1600,1900).payload.alert,'GAS_WARNING');
+ assert.equal(read(1600,1799).payload.alert,'AIR_NORMAL');
+ assert.equal(read(843,680,'NORMAL').payload.alert,'GAS_NORMAL');
+});
+test('leaving danger cancels the previous 20 second countdown',()=>{
+ const h=harness();
+ const read=state=>h.run('node_fn_automation_escalation',{payload:sample(state)});
+ read('DANGER');
+ h.setNow(1019000);read('RECOVERY');
+ h.setNow(1020000);read('DANGER');
+ h.setNow(1039999);assert.equal(read('DANGER'),null);
+ h.setNow(1040000);assert.match(h.format(read('DANGER').payload)._tgAlert.text,/cấp 2/);
 });

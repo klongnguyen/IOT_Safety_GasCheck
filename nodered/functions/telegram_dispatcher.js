@@ -15,6 +15,11 @@ function relevant(job){
  if(job.alert==='GAS_DANGER'||job.alert==='SUSTAINED_DANGER_ESCALATION')return observed.state==='DANGER' && now-observed.at<=45000 && job.incident_id===observed.incident;
  if(job.alert==='GAS_RECOVERY')return observed.state==='RECOVERY' && now-observed.at<=45000 && job.incident_id===observed.incident;
  if(job.alert==='SENSOR_FAULT')return observed.state==='FAULT' && now-observed.at<=45000 && job.incident_id===observed.incident;
+ if(job.alert==='GAS_WARNING'||job.alert==='GAS_NORMAL'){
+  return now-observed.at<=45000 && job.incident_id===observed.gasIncident &&
+   (job.alert==='GAS_WARNING'?observed.gasWarning:!observed.gasWarning && ['NORMAL','WARNING'].includes(observed.state));
+ }
+ if(job.alert==='AIR_NORMAL')return !observed.airPoor && now-observed.at<=45000 && job.incident_id===observed.airIncident;
  if(job.alert==='AIR_POOR')return observed.airPoor && now-observed.at<=45000 && job.incident_id===observed.airIncident;
  return true;
 }

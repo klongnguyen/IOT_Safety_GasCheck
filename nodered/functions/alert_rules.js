@@ -25,7 +25,7 @@ if(event && cached && cached.device_id===d.device_id && cached.state===state && 
 if(!event) flow.set('tgLatestTelemetry',Object.assign({},d,{receivedAt:now}));
 var before=flow.get('tgObserved') || {state:null,episode:0,airPoor:false};
 // Unknown/offline time does not count as continuously observed danger.
-if(Number.isFinite(before.at) && now-before.at>45000)before=Object.assign({},before,{state:null,airPoor:false});
+if(Number.isFinite(before.at) && now-before.at>45000)before=Object.assign({},before,{state:null,airPoor:false,gasWarning:false});
 var changed=state!==before.state;
 var next=Object.assign({},before,{state:state,at:now});
 var alerts=[];
@@ -44,12 +44,29 @@ function alert(code,severity){
 if(changed && state==='DANGER') alert('GAS_DANGER','CRITICAL');
 if(changed && state==='FAULT') alert('SENSOR_FAULT','FAULT');
 if(changed && state==='RECOVERY') alert('GAS_RECOVERY','INFO');
-if(state==='DANGER' && now-next.dangerSince>=6000 && (next.escalatedAt==null || now-next.escalatedAt>=60000)){
+if(state==='DANGER' && now-next.dangerSince>=20000 && (next.escalatedAt==null || now-next.escalatedAt>=60000)){
  next.escalatedAt=now;alert('SUSTAINED_DANGER_ESCALATION','CRITICAL');
  alerts[alerts.length-1].payload.rule='SUSTAINED_DANGER_ESCALATION';
 }
+// WARNING is shared by both sensors. Track the MQ2 hysteresis independently.
+if(state==='WARNING' && Number.isFinite(d.gas_filtered)){
+ next.gasWarning=d.gas_filtered>=1500 || (!!before.gasWarning && d.gas_filtered>=1300);
+}else if(state!=='WARNING')next.gasWarning=false;
+if(next.gasWarning && !before.gasWarning){
+ next.gasIncident=String(now)+'-gas-'+next.episode;
+ alert('GAS_WARNING','WARNING');
+ alerts[alerts.length-1].payload.incident_id=next.gasIncident;
+}
+if(before.gasWarning && !next.gasWarning && (state==='NORMAL'||state==='WARNING')){
+ alert('GAS_NORMAL','INFO');
+ alerts[alerts.length-1].payload.incident_id=next.gasIncident;
+}
 var poor=d.air_quality==='POOR' || (Number.isFinite(d.air_raw)&&d.air_raw>=2000);
-if(d.air_quality!==undefined || Number.isFinite(d.air_raw)){
+if(d.air_quality==='NORMAL' || d.air_quality==='POOR' || Number.isFinite(d.air_raw)){
+ if(before.airPoor && !poor && (!Number.isFinite(d.air_raw) || d.air_raw<1800)){
+  alert('AIR_NORMAL','INFO');
+  alerts[alerts.length-1].payload.incident_id=next.airIncident;
+ }else if(before.airPoor)poor=true;
  if(poor && !before.airPoor){next.airIncident=String(now)+'-air-'+next.episode;alert('AIR_POOR','WARNING');alerts[alerts.length-1].payload.incident_id=next.airIncident;}
  next.airPoor=poor;
 }

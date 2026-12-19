@@ -62,7 +62,7 @@ Flow bao gồm 4 nhóm chức năng chính thể hiện đúng chuẩn **Tầng 
 
 ### Nhóm 3: Các quy tắc tự động hóa cốt lõi (Automation Rules)
 1. **Automation Rule 1 (Sustained Danger Escalation):**
-   - Theo dõi nếu gas duy trì mức nguy hiểm `DANGER >= 2500` theo thời gian quan sát từ 6 giây trở lên, nhắc lại mỗi 60 giây (không đếm số gói), Node-RED tự động kích hoạt cảnh báo leo thang cấp độ 2 (`CRITICAL`) và chuyển sang Rule 5 để hiện toast trên Dashboard và gửi Telegram.
+   - Theo dõi nếu gas duy trì mức nguy hiểm `DANGER >= 2500` theo thời gian quan sát từ 20 giây trở lên, nhắc lại mỗi 60 giây (không đếm số gói), Node-RED tự động kích hoạt cảnh báo leo thang cấp độ 2 (`CRITICAL`) và chuyển sang Rule 5 để hiện toast trên Dashboard và gửi Telegram.
 2. **Automation Rule 2 (Safety Interlock Reset Dispatcher - Chứng minh Middleware có xử lý):**
    - Khi người dùng bấm nút Reset trên Dashboard, Node-RED **không chuyển tiếp mù quáng** mà kiểm tra an toàn trước:
      - Nếu trạng thái **khác** `RECOVERY` hoặc `Gas >= 1300`: Node-RED **CHẶN LẠI NGAY LẬP TỨC**, ghi cảnh báo từ chối vào nhật ký và không gửi gói tin xuống thiết bị (cùng điều kiện với `attemptReset()` trên ESP32).
@@ -98,7 +98,7 @@ Flow bao gồm 4 nhóm chức năng chính thể hiện đúng chuẩn **Tầng 
 3. Chụp ảnh cột Debug bên phải hiển thị Rule 1 (Escalation) hoặc Rule 2 (Chặn reset khi gas cao).
 ## Cập nhật nghiệp vụ 12/12/2026
 
-Flow dùng **HiveMQ Cloud** (TLS 8883, user/pass) và topic cũ; chạy bằng `nodered/start-nodered.ps1` (xem `docs/TEAM_QUICKSTART.md`). UI cơ cấu nay hiển thị **van gas, quạt và MQ135 ADC**. DANGER gửi cảnh báo khẩn; MQ135 POOR gửi AIR_POOR; gas còn nguy hiểm sau đóng van gửi cảnh báo kéo dài ở telemetry thứ ba, nhắc lại sau khoảng 60 giây. Không tự giả định đã hết rò.
+Flow dùng **HiveMQ Cloud** (TLS 8883, user/pass) và topic cũ; chạy bằng `nodered/start-nodered.ps1` (xem `docs/TEAM_QUICKSTART.md`). UI cơ cấu nay hiển thị **van gas, quạt và MQ135 ADC**. MQ2 báo khi vào mức cảnh báo và khi tự giảm dưới 1300 ADC. MQ135 báo phục hồi dưới 1800 ADC. Hai cảm biến được theo dõi riêng. DANGER gửi cảnh báo khẩn; MQ135 POOR gửi AIR_POOR; gas còn nguy hiểm sau đóng van gửi cảnh báo kéo dài sau ít nhất 20 giây quan sát DANGER, nhắc lại sau khoảng 60 giây. Không tự giả định đã hết rò.
 
 Telegram dùng biến môi trường của **tiến trình Node-RED**, không phải .env của WebApp:
 
