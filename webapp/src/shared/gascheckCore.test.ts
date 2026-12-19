@@ -1,3 +1,4 @@
+import type { TelemetryPayload } from './gascheckCore';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -234,6 +235,16 @@ test('validateSafetyCommand blocks unsafe overrides and rejects REQUEST_RESET du
     recoveryTelemetry,
     DEFAULT_THRESHOLDS
   );
+  const reset = (changes: Partial<TelemetryPayload>) => validateSafetyCommand(
+    {command:'REQUEST_RESET',deviceId:'n19-gascheck-01',requestedAt:Date.now()},
+    {...recoveryTelemetry,gas_raw:962,gas_filtered:962,...changes}, DEFAULT_THRESHOLDS);
+  const poor = reset({air_raw:3551, air_quality:'POOR'});
+  assert.equal(poor.allowed,false);
+  assert.match(poor.reasonVi,/3551.*MQ135.*1800/);
+  assert.doesNotMatch(poor.reasonVi,/MQ2/);
+  assert.match(reset({gas_raw:1300}).reasonVi,/thô.*1300/);
+  assert.match(reset({gas_filtered:1400}).reasonVi,/đã lọc.*1400/);
+  assert.match(reset({gas_raw:25}).reasonVi,/quá thấp/);
   assert.equal(resetDuringRecovery.allowed, true);
   assert.equal(resetDuringRecovery.status, 'PENDING');
 

@@ -208,7 +208,9 @@ public:
     if (strcmp(cmd, "REQUEST_RESET") == 0) {
       Serial.println("[SAFETY-INTERLOCK] Dang kiem tra dieu kien an toan de RESET...");
       stateMgr.lock();
-      bool resetOk = stateMgr.attemptReset(currentGas);
+      const char* reason = nullptr;
+      bool resetOk = stateMgr.attemptReset(currentGas, &reason);
+      const auto resetState = stateMgr.getState();
       stateMgr.updateActuators(millis());
       stateMgr.unlock();
 
@@ -225,11 +227,11 @@ public:
         Serial.println("[SAFETY-INTERLOCK] => DONG Y: Reset thanh cong!");
       } else {
         resp["result"] = "REJECTED";
-        resp["message"] = "TU CHOI RESET: Nong do gas van cao hoac he thong dang DANGER!";
+        resp["message"] = reason;
         resp["current_gas"] = currentGas;
         resp["safe_limit"] = SAFE_RESET_THRESHOLD;
-        resp["state"] = stateToString(stateMgr.getState());
-        Serial.println("[SAFETY-INTERLOCK] => TU CHOI: Gas van nguy hiem, khoa reset an toan!");
+        resp["state"] = stateToString(resetState);
+        Serial.printf("[SAFETY-INTERLOCK] => TU CHOI: %s\r\n", reason);
       }
 
       char respBuf[640];

@@ -504,24 +504,28 @@ export function validateSafetyCommand(
   }
 
   if (cmd.command === 'REQUEST_RESET') {
-    const safeResetLimit = thresholds.warning - thresholds.hysteresis;
-    const gasForReset = Number.isFinite(currentTelemetry.gas_filtered)
-      ? currentTelemetry.gas_filtered
-      : currentTelemetry.gas_raw;
-    if (
-      currentTelemetry.state !== 'RECOVERY' ||
-      currentTelemetry.sensor_fault ||
-      currentTelemetry.air_quality === 'POOR' ||
-      (currentTelemetry.air_raw ?? 0) >= 2000 ||
-      gasForReset <= 25 ||
-      currentTelemetry.gas_raw >= safeResetLimit ||
-      gasForReset >= safeResetLimit
-    ) {
+    const limit = thresholds.warning - thresholds.hysteresis;
+    const {state, sensor_fault: fault, air_quality: quality, air_raw: air, gas_raw: raw, gas_filtered: gas} = currentTelemetry;
+    const reasons = [];
+    if (state === 'NORMAL') reasons.push('Hệ thống đã bình thường, không cần đặt lại.');
+    else if (state === 'DANGER') reasons.push('Hệ thống vẫn đang báo nguy hiểm.');
+    else if (state === 'FAULT' || fault) reasons.push('Cảm biến đang báo lỗi. Hãy kiểm tra thiết bị.');
+    else if (state !== 'RECOVERY') reasons.push('Hệ thống chưa ở trạng thái chờ phục hồi.');
+    if (quality === 'POOR' || (air ?? 0) >= 2000) {
+      const reading = Number.isFinite(air) ? ' (' + air + ' ADC)' : '';
+      reasons.push('Chất lượng không khí vẫn kém' + reading + '. Chờ MQ135 giảm xuống dưới 1800 ADC.');
+    }
+    for (const [label, value] of [['MQ2 thô', raw], ['MQ2 đã lọc', gas]] as const) {
+      if (!Number.isFinite(value)) reasons.push('Thiếu số đo ' + label + '.');
+      else if (value <= 25) reasons.push(label + ' quá thấp (' + value + ' ADC). Hãy kiểm tra cảm biến.');
+      else if (value >= limit) reasons.push(label + ' đang ở ' + value + ' ADC, cần dưới ' + limit + ' ADC.');
+    }
+    if (reasons.length) {
       return {
         allowed: false,
         status: 'REJECTED',
         code: 'HAZARD_STILL_PRESENT',
-        reasonVi: `ESP32 từ chối REQUEST_RESET: chỉ cho phép khi đang RECOVERY và tín hiệu MQ2 đã lọc < ${safeResetLimit} ADC (hiện tại ${gasForReset} ADC, trạng thái ${currentTelemetry.state}).`,
+        reasonVi: 'Chưa thể đặt lại cảnh báo. ' + reasons.join(' '),
       };
     }
 

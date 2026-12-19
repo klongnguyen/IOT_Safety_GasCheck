@@ -11,6 +11,6 @@ if (data.result !== 'ACCEPTED' && data.result !== 'REJECTED' && !(data.command =
 flow.set('nrCommandPending',null);
 flow.set('nrTimedOutCommand',null);
 var prefix = late ? 'Phản hồi đến muộn. ' : '';
-if (data.result === 'REJECTED') return {payload:prefix+'Thiết bị từ chối '+commandLabel+'. Điều kiện an toàn chưa phù hợp; kiểm tra các chỉ số và trạng thái thiết bị.'};
+if (data.result === 'REJECTED') return {payload:prefix+'Thiết bị từ chối '+commandLabel+'. '+(typeof data.message==='string' ? data.message : 'Hãy kiểm tra trạng thái thiết bị.')};
 if (data.command === 'TEST_ALARM') return {payload:prefix+'Thiết bị đã nhận yêu cầu thử còi: đang thử còi trong 2 giây. Quan sát và nghe còi trong mô phỏng.'};
 return {payload:prefix+'Thiết bị đã xác nhận đặt lại cảnh báo. Van gas vẫn giữ đóng; đang chờ số liệu mới.'};

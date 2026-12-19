@@ -394,16 +394,21 @@ public:
 
   // Safety Interlock: Attempt to reset system back to NORMAL
   // Returns: true if successfully reset, false if denied due to safety interlock
-  bool attemptReset(int filteredADC) {
-    // Can ONLY reset if currently in RECOVERY or FAULT and gas is below SAFE threshold
-    if ((currentState == STATE_RECOVERY || currentState == STATE_FAULT) && 
-        filteredADC > FAULT_ADC_MIN && filteredADC < SAFE_RESET_THRESHOLD && latestGasRaw > FAULT_ADC_MIN && latestGasRaw < SAFE_RESET_THRESHOLD && !airPoor) {
-      currentState = STATE_NORMAL;
-      // Reset acknowledges incident; gas valve stays latched closed.
-      return true;
-    }
-    // Rejected: gas is still hazardous or state is DANGER
-    return false;
+  bool attemptReset(int filteredADC, const char** reason = nullptr) {
+    const char* blocked = nullptr;
+    if (currentState == STATE_NORMAL) blocked = "Hệ thống đã bình thường, không cần đặt lại.";
+    else if (currentState == STATE_DANGER) blocked = "Hệ thống vẫn đang báo nguy hiểm.";
+    else if (currentState != STATE_RECOVERY && currentState != STATE_FAULT)
+      blocked = "Hệ thống đang cảnh báo, chưa ở trạng thái chờ phục hồi.";
+    else if (latestGasRaw <= FAULT_ADC_MIN || filteredADC <= FAULT_ADC_MIN)
+      blocked = "Tín hiệu MQ2 quá thấp (≤ 25 ADC). Hãy kiểm tra cảm biến.";
+    else if (latestGasRaw >= SAFE_RESET_THRESHOLD) blocked = "MQ2 thô chưa giảm xuống dưới 1300 ADC.";
+    else if (filteredADC >= SAFE_RESET_THRESHOLD) blocked = "MQ2 đã lọc chưa giảm xuống dưới 1300 ADC.";
+    else if (airPoor) blocked = "Không khí vẫn kém. Chờ MQ135 giảm xuống dưới 1800 ADC.";
+    if (reason) *reason = blocked;
+    if (blocked) return false;
+    currentState = STATE_NORMAL; // The valve stays latched closed.
+    return true;
   }
 
   // Getters
